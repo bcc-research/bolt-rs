@@ -1,0 +1,4 @@
+[build]
+# Enable native CPU features for optimal performance
+# This enables PCLMULQDQ, AVX2, etc. on modern x86_64 CPUs
+rustflags = ["-C", "target-cpu=native"]
