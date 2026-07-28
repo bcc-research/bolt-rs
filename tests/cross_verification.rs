@@ -7,7 +7,7 @@
 //! Each test includes both positive (correct value) and negative (wrong value
 //! must not match) assertions.
 
-use bolt_rs::binary_fields::{BinaryElem, BinaryElem32, BinaryElem128};
+use bolt_rs::binary_fields::{BinaryElem, BinaryElem128, BinaryElem32};
 use bolt_rs::expander::ExpanderMatrix;
 use bolt_rs::fft::{compute_twiddles, fft};
 use bolt_rs::matrix::ColMajorMatrix;
@@ -51,11 +51,7 @@ fn test_binary_field32_ops_known_vectors() {
 
     // Verify inverse: c * c^{-1} == 1
     let c_inv = c.inv();
-    assert_eq!(
-        (c * c_inv).to_u128(),
-        1,
-        "c * inv(c) should be 1"
-    );
+    assert_eq!((c * c_inv).to_u128(), 1, "c * inv(c) should be 1");
 }
 
 #[test]
@@ -143,8 +139,7 @@ fn test_fft16_known_vectors() {
 
     let output: Vec<u32> = v.iter().map(|x| x.to_u128() as u32).collect();
     let expected: Vec<u32> = vec![
-        1, 3, 14, 8, 172, 128, 216, 248,
-        43224, 48192, 35872, 39264, 49680, 54048, 59968, 64176,
+        1, 3, 14, 8, 172, 128, 216, 248, 43224, 48192, 35872, 39264, 49680, 54048, 59968, 64176,
     ];
 
     assert_eq!(output, expected, "FFT n=16 output mismatch");
@@ -171,7 +166,10 @@ fn test_fft16_negative() {
     v2[0] = BinaryElem32::from_u128(999);
     fft(&mut v2, &tw, false);
     let output2: Vec<u32> = v2.iter().map(|x| x.to_u128() as u32).collect();
-    assert_ne!(output, output2, "Changing one FFT input should change output");
+    assert_ne!(
+        output, output2,
+        "Changing one FFT input should change output"
+    );
 }
 
 // ============================================================================
@@ -247,8 +245,12 @@ fn run_sketch_pipeline() -> (
     let degree = 4;
     let num_constraints = m / compression;
 
-    let expander =
-        ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), 42);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        42,
+    );
     let rs = reed_solomon::<BinaryElem32>(num_constraints, num_constraints * 2);
 
     let poly: Vec<BinaryElem32> = (1..=(k * m) as u32)
@@ -268,17 +270,36 @@ fn test_sketch_pipeline_known_vectors() {
 
     // Verify specific matrix elements after full encode
     // Biregular expander construction
-    assert_eq!(mat.get(0, 1024).to_u128(), 747612508, "mat[0,1024] mismatch");
-    assert_eq!(mat.get(0, 1025).to_u128(), 2921808587, "mat[0,1025] mismatch");
-    assert_eq!(mat.get(0, 1151).to_u128(), 2312980407, "mat[0,1151] mismatch");
-    assert_eq!(mat.get(1, 1024).to_u128(), 337770896, "mat[1,1024] mismatch");
-    assert_eq!(mat.get(3, 1279).to_u128(), 2246794987, "mat[3,1279] mismatch");
+    assert_eq!(
+        mat.get(0, 1024).to_u128(),
+        747612508,
+        "mat[0,1024] mismatch"
+    );
+    assert_eq!(
+        mat.get(0, 1025).to_u128(),
+        2921808587,
+        "mat[0,1025] mismatch"
+    );
+    assert_eq!(
+        mat.get(0, 1151).to_u128(),
+        2312980407,
+        "mat[0,1151] mismatch"
+    );
+    assert_eq!(
+        mat.get(1, 1024).to_u128(),
+        337770896,
+        "mat[1,1024] mismatch"
+    );
+    assert_eq!(
+        mat.get(3, 1279).to_u128(),
+        2246794987,
+        "mat[3,1279] mismatch"
+    );
 
     let root = tree.root().expect("Merkle tree should have a root");
     let root_hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        root_hex,
-        "4e7082a9f603c20d843255f479dc0a28905d82ab032fcb92945c4486b8fd2942",
+        root_hex, "4e7082a9f603c20d843255f479dc0a28905d82ab032fcb92945c4486b8fd2942",
         "Sketch code Merkle root (SHA-256) mismatch"
     );
 }
@@ -289,19 +310,45 @@ fn test_sketch_pipeline_deterministic() {
     let (mat1, tree1) = run_sketch_pipeline();
     let (mat2, tree2) = run_sketch_pipeline();
 
-    let root1: String = tree1.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
-    let root2: String = tree2.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let root1: String = tree1
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let root2: String = tree2
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
     assert_eq!(root1, root2, "Same seed should produce same Merkle root");
 
     // Check a few matrix values too
-    assert_eq!(mat1.get(0, 1024), mat2.get(0, 1024), "Same seed should produce same matrix");
-    assert_eq!(mat1.get(3, 1279), mat2.get(3, 1279), "Same seed should produce same matrix");
+    assert_eq!(
+        mat1.get(0, 1024),
+        mat2.get(0, 1024),
+        "Same seed should produce same matrix"
+    );
+    assert_eq!(
+        mat1.get(3, 1279),
+        mat2.get(3, 1279),
+        "Same seed should produce same matrix"
+    );
 }
 
 #[test]
 fn test_sketch_pipeline_negative() {
     let (_, tree) = run_sketch_pipeline();
-    let root_hex: String = tree.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let root_hex: String = tree
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
     // Different seed must produce different results
     let m = 1024usize;
@@ -317,9 +364,20 @@ fn test_sketch_pipeline_negative() {
         .collect();
     let mut mat2 = poly_to_col_major_mat_transposed(&poly, m, k, compression);
     expander2.encode_matrix_inner_product_naive(&mut mat2);
-    encode_poly_matrix_rs_with_params(&mut mat2, expander2.msg_len, expander2.num_constraints(), &rs2);
+    encode_poly_matrix_rs_with_params(
+        &mut mat2,
+        expander2.msg_len,
+        expander2.num_constraints(),
+        &rs2,
+    );
     let tree2 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat2);
-    let root_hex2: String = tree2.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let root_hex2: String = tree2
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
     assert_ne!(
         root_hex, root_hex2,
@@ -336,9 +394,20 @@ fn test_sketch_pipeline_negative() {
     poly3[0] = BinaryElem32::from_u128(0xFFFFFFFF); // perturb
     let mut mat3 = poly_to_col_major_mat_transposed(&poly3, m, k, compression);
     expander3.encode_matrix_inner_product_naive(&mut mat3);
-    encode_poly_matrix_rs_with_params(&mut mat3, expander3.msg_len, expander3.num_constraints(), &rs3);
+    encode_poly_matrix_rs_with_params(
+        &mut mat3,
+        expander3.msg_len,
+        expander3.num_constraints(),
+        &rs3,
+    );
     let tree3 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat3);
-    let root_hex3: String = tree3.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let root_hex3: String = tree3
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
     assert_ne!(
         root_hex, root_hex3,
@@ -354,9 +423,20 @@ fn test_sketch_pipeline_negative() {
         .collect();
     let mut mat4 = poly_to_col_major_mat_transposed(&poly4, m, k, compression);
     // Skip expander, go straight to RS
-    encode_poly_matrix_rs_with_params(&mut mat4, expander4.msg_len, expander4.num_constraints(), &rs4);
+    encode_poly_matrix_rs_with_params(
+        &mut mat4,
+        expander4.msg_len,
+        expander4.num_constraints(),
+        &rs4,
+    );
     let tree4 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat4);
-    let root_hex4: String = tree4.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let root_hex4: String = tree4
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
     assert_ne!(
         root_hex, root_hex4,
@@ -404,7 +484,12 @@ fn test_expander_ip_m256_n8_d4() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), seed);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        seed,
+    );
     let mut mat = build_test_matrix(n, m, m_total);
     expander.encode_matrix_inner_product_naive(&mut mat);
 
@@ -423,7 +508,12 @@ fn test_expander_ip_m1024_n4_d4() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), seed);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        seed,
+    );
     let mut mat = build_test_matrix(n, m, m_total);
     expander.encode_matrix_inner_product_naive(&mut mat);
 
@@ -441,7 +531,12 @@ fn test_expander_ip_m1024_n128_d8() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), seed);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        seed,
+    );
     let mut mat = build_test_matrix(n, m, m_total);
     expander.encode_matrix_inner_product_naive(&mut mat);
 
@@ -460,7 +555,12 @@ fn test_expander_ip_m1024_n128_d10() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), seed);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        seed,
+    );
     let mut mat = build_test_matrix(n, m, m_total);
     expander.encode_matrix_inner_product_naive(&mut mat);
 
@@ -479,8 +579,18 @@ fn test_expander_different_seed_differs() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander1 = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), 42);
-    let expander2 = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), 99);
+    let expander1 = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        42,
+    );
+    let expander2 = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        99,
+    );
 
     let mut mat1 = build_test_matrix(n, m, m_total);
     let mut mat2 = build_test_matrix(n, m, m_total);
@@ -490,7 +600,10 @@ fn test_expander_different_seed_differs() {
 
     let hash1 = parity_hash(&mat1, m, m_total, n);
     let hash2 = parity_hash(&mat2, m, m_total, n);
-    assert_ne!(hash1, hash2, "Different expander seeds should produce different parity");
+    assert_ne!(
+        hash1, hash2,
+        "Different expander seeds should produce different parity"
+    );
 }
 
 #[test]
@@ -499,8 +612,10 @@ fn test_expander_different_degree_differs() {
     let num_constraints = m / compression;
     let m_total = m + num_constraints;
 
-    let expander_d8 = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, 8, 8 * (m / num_constraints), seed);
-    let expander_d10 = ExpanderMatrix::<BinaryElem32>::new_with_seed(m, 10, 10 * (m / num_constraints), seed);
+    let expander_d8 =
+        ExpanderMatrix::<BinaryElem32>::new_with_seed(m, 8, 8 * (m / num_constraints), seed);
+    let expander_d10 =
+        ExpanderMatrix::<BinaryElem32>::new_with_seed(m, 10, 10 * (m / num_constraints), seed);
 
     let mut mat1 = build_test_matrix(n, m, m_total);
     let mut mat2 = build_test_matrix(n, m, m_total);
@@ -510,7 +625,10 @@ fn test_expander_different_degree_differs() {
 
     let hash1 = parity_hash(&mat1, m, m_total, n);
     let hash2 = parity_hash(&mat2, m, m_total, n);
-    assert_ne!(hash1, hash2, "Different degrees should produce different parity");
+    assert_ne!(
+        hash1, hash2,
+        "Different degrees should produce different parity"
+    );
 }
 
 // ============================================================================
@@ -557,8 +675,16 @@ fn test_rs_128_256_pinned() {
     assert_eq!(rs_hash(&encoded), 7727635547884770386, "RS(128,256) hash");
     assert_eq!(encoded[64].to_u128() as u32, 2858765, "RS(128,256) [64]");
     assert_eq!(encoded[127].to_u128() as u32, 5629568, "RS(128,256) [127]");
-    assert_eq!(encoded[128].to_u128() as u32, 1234788970, "RS(128,256) [128]");
-    assert_eq!(encoded[255].to_u128() as u32, 3768491497, "RS(128,256) [255]");
+    assert_eq!(
+        encoded[128].to_u128() as u32,
+        1234788970,
+        "RS(128,256) [128]"
+    );
+    assert_eq!(
+        encoded[255].to_u128() as u32,
+        3768491497,
+        "RS(128,256) [255]"
+    );
 }
 
 #[test]
@@ -570,10 +696,26 @@ fn test_rs_1024_2048_pinned() {
     let encoded = rs.encode(&msg);
 
     assert_eq!(rs_hash(&encoded), 713932062261387722, "RS(1024,2048) hash");
-    assert_eq!(encoded[512].to_u128() as u32, 22562253, "RS(1024,2048) [512]");
-    assert_eq!(encoded[1023].to_u128() as u32, 45036544, "RS(1024,2048) [1023]");
-    assert_eq!(encoded[1024].to_u128() as u32, 788837677, "RS(1024,2048) [1024]");
-    assert_eq!(encoded[2047].to_u128() as u32, 1291522926, "RS(1024,2048) [2047]");
+    assert_eq!(
+        encoded[512].to_u128() as u32,
+        22562253,
+        "RS(1024,2048) [512]"
+    );
+    assert_eq!(
+        encoded[1023].to_u128() as u32,
+        45036544,
+        "RS(1024,2048) [1023]"
+    );
+    assert_eq!(
+        encoded[1024].to_u128() as u32,
+        788837677,
+        "RS(1024,2048) [1024]"
+    );
+    assert_eq!(
+        encoded[2047].to_u128() as u32,
+        1291522926,
+        "RS(1024,2048) [2047]"
+    );
 }
 
 #[test]
@@ -605,13 +747,21 @@ fn test_rs_negative() {
     let encoded = rs.encode(&msg);
 
     // Wrong hash must not match
-    assert_ne!(rs_hash(&encoded), 894957624678786989, "RS hash should not match off-by-one");
+    assert_ne!(
+        rs_hash(&encoded),
+        894957624678786989,
+        "RS hash should not match off-by-one"
+    );
 
     // Perturbing message changes encoding
     let mut msg2 = msg.clone();
     msg2[0] = BinaryElem32::from_u128(0);
     let encoded2 = rs.encode(&msg2);
-    assert_ne!(rs_hash(&encoded), rs_hash(&encoded2), "Different msg should produce different RS hash");
+    assert_ne!(
+        rs_hash(&encoded),
+        rs_hash(&encoded2),
+        "Different msg should produce different RS hash"
+    );
 
     // Parity region is non-trivial
     let any_nonzero = encoded[64..128].iter().any(|x| x.to_u128() != 0);
@@ -640,8 +790,7 @@ fn test_merkle_small_matrix_sha256() {
     let root = tree.root().expect("tree should have root");
     let hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        hex,
-        "62d88c467157865967c67e11ddaef114dd477d583a7b7f82f4af2c004275e100",
+        hex, "62d88c467157865967c67e11ddaef114dd477d583a7b7f82f4af2c004275e100",
         "Merkle SHA256 (4x8) root mismatch"
     );
 }
@@ -661,8 +810,7 @@ fn test_merkle_small_matrix_blake3() {
     let root = tree.root().expect("tree should have root");
     let hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        hex,
-        "8cb0bd353e0e8792b560417831d520ac60caf7a982079e2d7810cdd0bf6e8e10",
+        hex, "8cb0bd353e0e8792b560417831d520ac60caf7a982079e2d7810cdd0bf6e8e10",
         "Merkle Blake3 (4x8) root mismatch"
     );
 }
@@ -682,8 +830,7 @@ fn test_merkle_large_matrix_sha256() {
     let root = tree.root().expect("tree should have root");
     let hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        hex,
-        "25e946e72ecec807a4f86cbdc3e1f665dadd584eebe251b337d7a11e13b57afb",
+        hex, "25e946e72ecec807a4f86cbdc3e1f665dadd584eebe251b337d7a11e13b57afb",
         "Merkle SHA256 (128x128) root mismatch"
     );
 }
@@ -703,8 +850,7 @@ fn test_merkle_large_matrix_blake3() {
     let root = tree.root().expect("tree should have root");
     let hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        hex,
-        "5cd30efa1c3d7c62f9dd61a368cc68481be3b221741746eee6ac8848839d80f2",
+        hex, "5cd30efa1c3d7c62f9dd61a368cc68481be3b221741746eee6ac8848839d80f2",
         "Merkle Blake3 (128x128) root mismatch"
     );
 }
@@ -718,8 +864,12 @@ fn test_merkle_pipeline_blake3() {
     let degree = 4;
     let num_constraints = m / compression;
 
-    let expander =
-        ExpanderMatrix::<BinaryElem32>::new_with_seed(m, degree, degree * (m / num_constraints), 42);
+    let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+        m,
+        degree,
+        degree * (m / num_constraints),
+        42,
+    );
     let rs = reed_solomon::<BinaryElem32>(num_constraints, num_constraints * 2);
 
     let poly: Vec<BinaryElem32> = (1..=(k * m) as u32)
@@ -733,8 +883,7 @@ fn test_merkle_pipeline_blake3() {
     let root = tree.root().expect("tree should have root");
     let hex: String = root.root.iter().map(|b| format!("{:02x}", b)).collect();
     assert_eq!(
-        hex,
-        "e36fdcb5e298f1d5a52dc676baaeb1e23ef3445f2456a5b1ad14fc578e125e58",
+        hex, "e36fdcb5e298f1d5a52dc676baaeb1e23ef3445f2456a5b1ad14fc578e125e58",
         "Pipeline Blake3 Merkle root mismatch"
     );
 }
@@ -752,10 +901,25 @@ fn test_merkle_sha256_vs_blake3_differ() {
 
     let tree_sha = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat);
     let tree_b3 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Blake3Hasher>(&mat);
-    let hex_sha: String = tree_sha.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
-    let hex_b3: String = tree_b3.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let hex_sha: String = tree_sha
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let hex_b3: String = tree_b3
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
-    assert_ne!(hex_sha, hex_b3, "SHA-256 and Blake3 Merkle roots should differ");
+    assert_ne!(
+        hex_sha, hex_b3,
+        "SHA-256 and Blake3 Merkle roots should differ"
+    );
 }
 
 #[test]
@@ -775,10 +939,25 @@ fn test_merkle_data_change_changes_root() {
 
     let tree1 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat1);
     let tree2 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat2);
-    let hex1: String = tree1.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
-    let hex2: String = tree2.root().unwrap().root.iter().map(|b| format!("{:02x}", b)).collect();
+    let hex1: String = tree1
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
+    let hex2: String = tree2
+        .root()
+        .unwrap()
+        .root
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect();
 
-    assert_ne!(hex1, hex2, "Changing one matrix element should change Merkle root");
+    assert_ne!(
+        hex1, hex2,
+        "Changing one matrix element should change Merkle root"
+    );
 }
 
 // ============================================================================
@@ -790,7 +969,7 @@ fn test_merkle_data_change_changes_root() {
 
 #[test]
 fn test_raa_encode_cross_julia() {
-    use bolt_rs::raa::{raa_encode};
+    use bolt_rs::raa::raa_encode;
 
     let nrows = 4;
     let msg_len = 8;
@@ -836,15 +1015,17 @@ fn test_raa_encode_cross_julia() {
     assert_eq!(col0, vec![4, 4, 4, 60], "col 0");
     let col7: Vec<u32> = (0..nrows).map(|r| mat.get(r, 7).to_u128() as u32).collect();
     assert_eq!(col7, vec![12, 12, 12, 36], "col 7");
-    let col23: Vec<u32> = (0..nrows).map(|r| mat.get(r, 23).to_u128() as u32).collect();
+    let col23: Vec<u32> = (0..nrows)
+        .map(|r| mat.get(r, 23).to_u128() as u32)
+        .collect();
     assert_eq!(col23, vec![0, 0, 0, 32], "col 23");
 }
 
 #[test]
 fn test_raa_encode_deterministic() {
     use bolt_rs::raa::{raa_encode, random_permutation};
-    use rand::{RngExt, SeedableRng};
     use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
 
     let nrows = 16;
     let msg_len = 128;
@@ -868,8 +1049,16 @@ fn test_raa_encode_deterministic() {
 
     let mat1 = encode_with_seed(42);
     let mat2 = encode_with_seed(42);
-    assert_eq!(mat1.as_slice(), mat2.as_slice(), "Same seed must produce same RAA encoding");
+    assert_eq!(
+        mat1.as_slice(),
+        mat2.as_slice(),
+        "Same seed must produce same RAA encoding"
+    );
 
     let mat3 = encode_with_seed(99);
-    assert_ne!(mat1.as_slice(), mat3.as_slice(), "Different seed must produce different RAA encoding");
+    assert_ne!(
+        mat1.as_slice(),
+        mat3.as_slice(),
+        "Different seed must produce different RAA encoding"
+    );
 }

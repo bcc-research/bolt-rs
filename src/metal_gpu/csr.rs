@@ -3,7 +3,7 @@
 //! Flattens the nested `Vec<Vec<(usize, T)>>` constraint representation
 //! into flat arrays suitable for Metal buffer binding.
 
-use crate::binary_fields::{BinaryElem, BinaryElem8, BinaryElem32};
+use crate::binary_fields::{BinaryElem, BinaryElem32, BinaryElem8};
 use crate::expander::ExpanderMatrix;
 use crate::extension_fields::ConwayGf8;
 
@@ -74,7 +74,11 @@ impl CsrConstraints32 {
         }
         row_offsets.push(offset);
 
-        CsrConstraints32 { row_offsets, col_indices, coefficients }
+        CsrConstraints32 {
+            row_offsets,
+            col_indices,
+            coefficients,
+        }
     }
 }
 
@@ -105,6 +109,10 @@ impl CsrConstraintsConway8 {
         }
         row_offsets.push(offset);
 
-        CsrConstraintsConway8 { row_offsets, col_indices, coefficients }
+        CsrConstraintsConway8 {
+            row_offsets,
+            col_indices,
+            coefficients,
+        }
     }
 }

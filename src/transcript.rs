@@ -21,7 +21,10 @@ impl Transcript {
     pub fn new(seed: &[u8]) -> Self {
         let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
         ctx.update(seed);
-        Self { state: ctx, counter: 0 }
+        Self {
+            state: ctx,
+            counter: 0,
+        }
     }
 
     pub fn from_u64(seed: u64) -> Self {

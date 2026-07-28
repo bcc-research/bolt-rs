@@ -1,22 +1,18 @@
-use criterion::{criterion_group, criterion_main, Criterion, BenchmarkId};
-use std::hint::black_box;
-use bolt_rs::binary_fields::{BinaryElem8, BinaryElem32, BinaryElem128, BinaryElem};
-use bolt_rs::fft::{compute_twiddles, fft};
-use bolt_rs::reed_solomon::reed_solomon;
-use bolt_rs::sketch_code::{
-    sketch_code_opt_8,
-    sketch_code_opt_8_with_degree,
-    encode_poly_matrix_rs_with_params,
-    encode_poly_matrix_merkle,
-    encode_poly_matrix_merkle_with_hasher,
-    encode_poly_matrix_opt_8,
-    poly_to_col_major_mat_transposed,
-};
+use bolt_rs::binary_fields::{BinaryElem, BinaryElem128, BinaryElem32, BinaryElem8};
 use bolt_rs::expander::ExpanderMatrix;
+use bolt_rs::extension_fields::{get_isomorphism, ConwayGf8, Gf2p32Direct};
+use bolt_rs::fft::{compute_twiddles, fft};
 use bolt_rs::matrix::ColMajorMatrix;
-use bolt_rs::extension_fields::{Gf2p32Direct, ConwayGf8, get_isomorphism};
+use bolt_rs::reed_solomon::reed_solomon;
 use bolt_rs::reed_solomon::ReedSolomonEncoding;
+use bolt_rs::sketch_code::{
+    encode_poly_matrix_merkle, encode_poly_matrix_merkle_with_hasher, encode_poly_matrix_opt_8,
+    encode_poly_matrix_rs_with_params, poly_to_col_major_mat_transposed, sketch_code_opt_8,
+    sketch_code_opt_8_with_degree,
+};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use rand::RngExt;
+use std::hint::black_box;
 
 fn bench_field_operations(c: &mut Criterion) {
     let mut group = c.benchmark_group("field_operations");
@@ -166,7 +162,16 @@ fn bench_reed_solomon(c: &mut Criterion) {
     group.sample_size(10);
     let mut rng = rand::rng();
 
-    for (log_msg, log_block) in [(10, 12), (12, 14), (14, 16), (16, 18), (18, 20), (20, 22), (22, 24), (24, 26)] {
+    for (log_msg, log_block) in [
+        (10, 12),
+        (12, 14),
+        (14, 16),
+        (16, 18),
+        (18, 20),
+        (20, 22),
+        (22, 24),
+        (24, 26),
+    ] {
         let msg_len = 1 << log_msg;
         let block_len = 1 << log_block;
         let rs = reed_solomon::<BinaryElem32>(msg_len, block_len);
@@ -175,9 +180,7 @@ fn bench_reed_solomon(c: &mut Criterion) {
         group.bench_with_input(
             BenchmarkId::new("encode", format!("{}/{}", log_msg, log_block)),
             &(log_msg, log_block),
-            |b, _| {
-                b.iter(|| rs.encode(black_box(&msg)))
-            },
+            |b, _| b.iter(|| rs.encode(black_box(&msg))),
         );
     }
 
@@ -204,19 +207,27 @@ fn bench_expander_only(c: &mut Criterion) {
 
         // CPU 8-bit IP
         {
-            let data8: std::sync::OnceLock<(ExpanderMatrix<BinaryElem8>, ColMajorMatrix<BinaryElem32>)> = std::sync::OnceLock::new();
-            let get_data8 = || data8.get_or_init(|| {
-                let mut rng = rand::rng();
-                let (expander, _rs) = sketch_code_opt_8_with_degree(m, expander_compression, degree);
-                let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
-                let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
-                (expander, mat)
-            });
+            let data8: std::sync::OnceLock<(
+                ExpanderMatrix<BinaryElem8>,
+                ColMajorMatrix<BinaryElem32>,
+            )> = std::sync::OnceLock::new();
+            let get_data8 = || {
+                data8.get_or_init(|| {
+                    let mut rng = rand::rng();
+                    let (expander, _rs) =
+                        sketch_code_opt_8_with_degree(m, expander_compression, degree);
+                    let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
+                    let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
+                    (expander, mat)
+                })
+            };
             group.bench_function(BenchmarkId::new("cpu_ip_exp8", &label), |b| {
                 let (expander, mat) = get_data8();
                 b.iter_batched_ref(
                     || mat.clone(),
-                    |mat_copy| expander.encode_matrix_inner_product_deferred_opt_8(black_box(mat_copy)),
+                    |mat_copy| {
+                        expander.encode_matrix_inner_product_deferred_opt_8(black_box(mat_copy))
+                    },
                     criterion::BatchSize::LargeInput,
                 );
             });
@@ -234,7 +245,13 @@ fn bench_expander_only(c: &mut Criterion) {
                 group.bench_function(BenchmarkId::new("metal_ip_exp8", &label), |b| {
                     b.iter_batched_ref(
                         || mat.clone(),
-                        |mat_copy| expander.encode_matrix_inner_product_metal_8(black_box(mat_copy), &ws, 4),
+                        |mat_copy| {
+                            expander.encode_matrix_inner_product_metal_8(
+                                black_box(mat_copy),
+                                &ws,
+                                4,
+                            )
+                        },
                         criterion::BatchSize::LargeInput,
                     );
                 });
@@ -262,15 +279,21 @@ fn bench_e2e(c: &mut Criterion) {
 
         // E2E CPU 8-bit IP
         {
-            type SketchData8 = (ExpanderMatrix<BinaryElem8>, bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>, ColMajorMatrix<BinaryElem32>);
+            type SketchData8 = (
+                ExpanderMatrix<BinaryElem8>,
+                bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>,
+                ColMajorMatrix<BinaryElem32>,
+            );
             let data8: std::sync::OnceLock<SketchData8> = std::sync::OnceLock::new();
-            let get_data8 = || data8.get_or_init(|| {
-                let mut rng = rand::rng();
-                let (expander, rs) = sketch_code_opt_8(m, expander_compression);
-                let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
-                let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
-                (expander, rs, mat)
-            });
+            let get_data8 = || {
+                data8.get_or_init(|| {
+                    let mut rng = rand::rng();
+                    let (expander, rs) = sketch_code_opt_8(m, expander_compression);
+                    let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
+                    let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
+                    (expander, rs, mat)
+                })
+            };
             group.bench_function(BenchmarkId::new("e2e_cpu_ip_exp8", &label), |b| {
                 let (expander, rs, mat) = get_data8();
                 let row_nnz = expander.avg_row_weight();
@@ -358,15 +381,22 @@ fn bench_merkle_hasher(c: &mut Criterion) {
 
     // Build a fully-encoded matrix (expander + RS done) so we benchmark just the Merkle step
     let data: std::sync::OnceLock<ColMajorMatrix<BinaryElem32>> = std::sync::OnceLock::new();
-    let get_mat = || data.get_or_init(|| {
-        let mut rng = rand::rng();
-        let (expander, rs) = sketch_code_opt_8(m, expander_compression);
-        let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
-        let mut mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
-        expander.encode_matrix_inner_product_deferred_opt_8(&mut mat);
-        encode_poly_matrix_rs_with_params(&mut mat, expander.msg_len, expander.num_constraints(), &rs);
-        mat
-    });
+    let get_mat = || {
+        data.get_or_init(|| {
+            let mut rng = rand::rng();
+            let (expander, rs) = sketch_code_opt_8(m, expander_compression);
+            let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
+            let mut mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
+            expander.encode_matrix_inner_product_deferred_opt_8(&mut mat);
+            encode_poly_matrix_rs_with_params(
+                &mut mat,
+                expander.msg_len,
+                expander.num_constraints(),
+                &rs,
+            );
+            mat
+        })
+    };
     group.bench_function("sha256", |b| {
         let mat = get_mat();
         b.iter(|| encode_poly_matrix_merkle::<BinaryElem32>(black_box(mat)))
@@ -374,7 +404,9 @@ fn bench_merkle_hasher(c: &mut Criterion) {
 
     group.bench_function("blake3", |b| {
         let mat = get_mat();
-        b.iter(|| encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Blake3Hasher>(black_box(mat)))
+        b.iter(|| {
+            encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Blake3Hasher>(black_box(mat))
+        })
     });
 
     group.finish();
@@ -392,18 +424,28 @@ fn bench_bolt_iso(c: &mut Criterion) {
     let degree = 8;
     let right_degree = degree * compression;
 
-    type IsoData = (ExpanderMatrix<ConwayGf8>, ReedSolomonEncoding<BinaryElem32>, ColMajorMatrix<Gf2p32Direct>);
+    type IsoData = (
+        ExpanderMatrix<ConwayGf8>,
+        ReedSolomonEncoding<BinaryElem32>,
+        ColMajorMatrix<Gf2p32Direct>,
+    );
     let data: std::sync::OnceLock<IsoData> = std::sync::OnceLock::new();
-    let get_data = || data.get_or_init(|| {
-        let mut rng = rand::rng();
-        let expander = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-        let num_constraints = expander.num_constraints();
-        let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, num_constraints * 2);
-        let total_cols = m + num_constraints * 2;
-        let mut mat = ColMajorMatrix::<Gf2p32Direct>::zeros(n, total_cols);
-        for col in 0..m { for v in mat.column_mut(col).iter_mut() { *v = rng.random(); } }
-        (expander, rs, mat)
-    });
+    let get_data = || {
+        data.get_or_init(|| {
+            let mut rng = rand::rng();
+            let expander = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
+            let num_constraints = expander.num_constraints();
+            let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, num_constraints * 2);
+            let total_cols = m + num_constraints * 2;
+            let mut mat = ColMajorMatrix::<Gf2p32Direct>::zeros(n, total_cols);
+            for col in 0..m {
+                for v in mat.column_mut(col).iter_mut() {
+                    *v = rng.random();
+                }
+            }
+            (expander, rs, mat)
+        })
+    };
 
     group.bench_function("e2e_bolt_iso", |b| {
         let (expander, rs, mat) = get_data();
@@ -489,17 +531,27 @@ fn bench_bolt32_with_degree(c: &mut Criterion, group_name: &'static str, degree:
     let compression = 8;
     let right_degree = degree * compression;
 
-    let data: std::sync::OnceLock<(ExpanderMatrix<BinaryElem32>, ReedSolomonEncoding<BinaryElem32>, ColMajorMatrix<BinaryElem32>)> = std::sync::OnceLock::new();
-    let get_data = || data.get_or_init(|| {
-        let mut rng = rand::rng();
-        let expander = ExpanderMatrix::<BinaryElem32>::new(m, degree, right_degree);
-        let num_constraints = expander.num_constraints();
-        let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, num_constraints * 2);
-        let total_cols = m + num_constraints * 2;
-        let mut mat = ColMajorMatrix::<BinaryElem32>::zeros(n, total_cols);
-        for col in 0..m { for v in mat.column_mut(col).iter_mut() { *v = rng.random(); } }
-        (expander, rs, mat)
-    });
+    let data: std::sync::OnceLock<(
+        ExpanderMatrix<BinaryElem32>,
+        ReedSolomonEncoding<BinaryElem32>,
+        ColMajorMatrix<BinaryElem32>,
+    )> = std::sync::OnceLock::new();
+    let get_data = || {
+        data.get_or_init(|| {
+            let mut rng = rand::rng();
+            let expander = ExpanderMatrix::<BinaryElem32>::new(m, degree, right_degree);
+            let num_constraints = expander.num_constraints();
+            let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, num_constraints * 2);
+            let total_cols = m + num_constraints * 2;
+            let mut mat = ColMajorMatrix::<BinaryElem32>::zeros(n, total_cols);
+            for col in 0..m {
+                for v in mat.column_mut(col).iter_mut() {
+                    *v = rng.random();
+                }
+            }
+            (expander, rs, mat)
+        })
+    };
 
     group.bench_function(format!("e2e_bolt32_d{}", degree), |b| {
         let (expander, rs, mat) = get_data();
@@ -532,9 +584,15 @@ fn bench_bolt32_with_degree(c: &mut Criterion, group_name: &'static str, degree:
     group.finish();
 }
 
-fn bench_bolt32(c: &mut Criterion) { bench_bolt32_with_degree(c, "bolt32", 16); }
-fn bench_bolt32_d8(c: &mut Criterion) { bench_bolt32_with_degree(c, "bolt32_d8", 8); }
-fn bench_bolt32_d12(c: &mut Criterion) { bench_bolt32_with_degree(c, "bolt32_d12", 12); }
+fn bench_bolt32(c: &mut Criterion) {
+    bench_bolt32_with_degree(c, "bolt32", 16);
+}
+fn bench_bolt32_d8(c: &mut Criterion) {
+    bench_bolt32_with_degree(c, "bolt32_d8", 8);
+}
+fn bench_bolt32_d12(c: &mut Criterion) {
+    bench_bolt32_with_degree(c, "bolt32_d12", 12);
+}
 
 fn bench_e2e_naive(c: &mut Criterion) {
     let mut group = c.benchmark_group("e2e_naive");
@@ -551,15 +609,21 @@ fn bench_e2e_naive(c: &mut Criterion) {
 
         // E2E Naive IP (8-bit coefficients)
         {
-            type SketchData8 = (ExpanderMatrix<BinaryElem8>, bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>, ColMajorMatrix<BinaryElem32>);
+            type SketchData8 = (
+                ExpanderMatrix<BinaryElem8>,
+                bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>,
+                ColMajorMatrix<BinaryElem32>,
+            );
             let data8: std::sync::OnceLock<SketchData8> = std::sync::OnceLock::new();
-            let get_data8 = || data8.get_or_init(|| {
-                let mut rng = rand::rng();
-                let (expander, rs) = sketch_code_opt_8(m, expander_compression);
-                let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
-                let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
-                (expander, rs, mat)
-            });
+            let get_data8 = || {
+                data8.get_or_init(|| {
+                    let mut rng = rand::rng();
+                    let (expander, rs) = sketch_code_opt_8(m, expander_compression);
+                    let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
+                    let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
+                    (expander, rs, mat)
+                })
+            };
             group.bench_function(BenchmarkId::new("e2e_naive_ip_exp8", &label), |b| {
                 let (expander, rs, mat) = get_data8();
                 b.iter_batched_ref(
@@ -602,20 +666,28 @@ fn bench_sketch_code_api(c: &mut Criterion) {
     let n: usize = 1 << log_n;
     let expander_compression = 8;
 
-    type SketchData = (ExpanderMatrix<BinaryElem8>, bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>, ColMajorMatrix<BinaryElem32>);
+    type SketchData = (
+        ExpanderMatrix<BinaryElem8>,
+        bolt_rs::reed_solomon::ReedSolomonEncoding<BinaryElem32>,
+        ColMajorMatrix<BinaryElem32>,
+    );
     let data: std::sync::OnceLock<SketchData> = std::sync::OnceLock::new();
-    let get_data = || data.get_or_init(|| {
-        let mut rng = rand::rng();
-        let (expander, rs) = sketch_code_opt_8(m, expander_compression);
-        let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
-        let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
-        (expander, rs, mat)
-    });
+    let get_data = || {
+        data.get_or_init(|| {
+            let mut rng = rand::rng();
+            let (expander, rs) = sketch_code_opt_8(m, expander_compression);
+            let poly: Vec<BinaryElem32> = (0..(m * n)).map(|_| rng.random()).collect();
+            let mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
+            (expander, rs, mat)
+        })
+    };
     group.bench_function("encode_poly_matrix_opt_8", |b| {
         let (expander, rs, mat) = get_data();
         b.iter_batched_ref(
             || mat.clone(),
-            |mat_copy| encode_poly_matrix_opt_8(black_box(mat_copy), black_box(expander), black_box(rs)),
+            |mat_copy| {
+                encode_poly_matrix_opt_8(black_box(mat_copy), black_box(expander), black_box(rs))
+            },
             criterion::BatchSize::LargeInput,
         );
     });
@@ -638,16 +710,18 @@ fn bench_interleaved_rs(c: &mut Criterion) {
     // Build a column-major matrix: n_rows rows × block_len columns
     // Fill first msg_len columns with random data
     let base_mat: std::sync::OnceLock<ColMajorMatrix<BinaryElem32>> = std::sync::OnceLock::new();
-    let get_mat = || base_mat.get_or_init(|| {
-        let mut rng = rand::rng();
-        let mut mat = ColMajorMatrix::<BinaryElem32>::zeros(n_rows, block_len);
-        for col in 0..msg_len {
-            for v in mat.column_mut(col).iter_mut() {
-                *v = rng.random();
+    let get_mat = || {
+        base_mat.get_or_init(|| {
+            let mut rng = rand::rng();
+            let mut mat = ColMajorMatrix::<BinaryElem32>::zeros(n_rows, block_len);
+            for col in 0..msg_len {
+                for v in mat.column_mut(col).iter_mut() {
+                    *v = rng.random();
+                }
             }
-        }
-        mat
-    });
+            mat
+        })
+    };
     // RS + Merkle benchmark (RS time reported separately via eprintln)
     group.bench_function(
         BenchmarkId::new(
@@ -725,7 +799,10 @@ fn bench_raa(c: &mut Criterion) {
                         let start = std::time::Instant::now();
                         raa_encode_auto(
                             black_box(&mut mat),
-                            msg_len, q, black_box(&pi1), black_box(&pi2),
+                            msg_len,
+                            q,
+                            black_box(&pi1),
+                            black_box(&pi2),
                         );
                         total += start.elapsed();
                     }
@@ -772,7 +849,7 @@ fn bench_raa(c: &mut Criterion) {
 // --- Brakedown benchmarks ---
 
 fn bench_brakedown(c: &mut Criterion) {
-    use bolt_rs::brakedown::{BrakedownParams, BrakedownEncoder};
+    use bolt_rs::brakedown::{BrakedownEncoder, BrakedownParams};
 
     let mut group = c.benchmark_group("brakedown");
     group.sample_size(10);
@@ -782,7 +859,7 @@ fn bench_brakedown(c: &mut Criterion) {
     // Table 2 from ePrint 2023/769, worst delta (highest rate, fastest)
     let params_delta_002 = BrakedownParams {
         alpha: 0.11,
-        r: 1.0 / 0.704,  // rho=0.704
+        r: 1.0 / 0.704, // rho=0.704
         c: 8,
         d: 21,
         n0,
@@ -791,7 +868,7 @@ fn bench_brakedown(c: &mut Criterion) {
     // Table 2, best delta (strongest distance, slowest)
     let params_delta_007 = BrakedownParams {
         alpha: 0.238,
-        r: 1.0 / 0.581,  // rho=0.581
+        r: 1.0 / 0.581, // rho=0.581
         c: 13,
         d: 14,
         n0,
@@ -799,8 +876,8 @@ fn bench_brakedown(c: &mut Criterion) {
 
     // 2^30 total field elements: 2^18×2^12 and 2^7×2^23 (wide, like Bolt shape)
     for (log_n, log_m, params, delta_label) in [
-        (9, 21, &params_delta_002, "delta=0.02"),   // optimal proof size: 54.8 MB
-        (10, 20, &params_delta_007, "delta=0.07"),  // optimal proof size: 28.8 MB
+        (9, 21, &params_delta_002, "delta=0.02"), // optimal proof size: 54.8 MB
+        (10, 20, &params_delta_007, "delta=0.07"), // optimal proof size: 28.8 MB
         (7, 23, &params_delta_002, "delta=0.02"),
         (7, 23, &params_delta_007, "delta=0.07"),
     ] {

@@ -3,9 +3,9 @@
 //! This module implements finite field arithmetic over binary extension fields.
 //! Fields are represented as polynomials over GF(2) modulo an irreducible polynomial.
 
-use std::ops::{Add, AddAssign, Mul, MulAssign, Sub, SubAssign};
 use rand::distr::{Distribution, StandardUniform};
 use rand::{Rng, RngExt};
+use std::ops::{Add, AddAssign, Mul, MulAssign, Sub, SubAssign};
 
 /// Trait for binary field elements
 pub trait BinaryElem:
@@ -302,11 +302,11 @@ impl Mul for BinaryPoly128 {
         let b_hi = (other.0 >> 64) as u64;
 
         // 4 CLMULs: schoolbook
-        let t0 = clmul64(a_lo, b_lo);   // lo * lo
-        let t2 = clmul64(a_hi, b_hi);   // hi * hi
-        let t1a = clmul64(a_hi, b_lo);  // cross term 1
-        let t1b = clmul64(a_lo, b_hi);  // cross term 2
-        let t1 = t1a ^ t1b;             // combined middle
+        let t0 = clmul64(a_lo, b_lo); // lo * lo
+        let t2 = clmul64(a_hi, b_hi); // hi * hi
+        let t1a = clmul64(a_hi, b_lo); // cross term 1
+        let t1b = clmul64(a_lo, b_hi); // cross term 2
+        let t1 = t1a ^ t1b; // combined middle
 
         // Assemble 256-bit result: t2:t1:t0
         // lo 128 bits = t0 ^ (t1 << 64)
@@ -492,7 +492,10 @@ pub fn egcd64(r1: BinaryPoly64, r2: BinaryPoly64) -> (BinaryPoly64, BinaryPoly64
     (g, s, BinaryPoly64(qs ^ t.0))
 }
 
-pub fn egcd128(r1: BinaryPoly128, r2: BinaryPoly128) -> (BinaryPoly128, BinaryPoly128, BinaryPoly128) {
+pub fn egcd128(
+    r1: BinaryPoly128,
+    r2: BinaryPoly128,
+) -> (BinaryPoly128, BinaryPoly128, BinaryPoly128) {
     if r2.0 == 0 {
         assert!(r1.0 != 0);
         return (r1, BinaryPoly128(1), BinaryPoly128(0));
@@ -531,19 +534,19 @@ pub struct BinaryElem128(pub BinaryPoly128);
 
 impl std::fmt::Debug for BinaryElem8 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "BinaryElem8({})", self.0.0)
+        write!(f, "BinaryElem8({})", self.0 .0)
     }
 }
 
 impl std::fmt::Debug for BinaryElem32 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "BinaryElem32({})", self.0.0)
+        write!(f, "BinaryElem32({})", self.0 .0)
     }
 }
 
 impl std::fmt::Debug for BinaryElem128 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "BinaryElem128({})", self.0.0)
+        write!(f, "BinaryElem128({})", self.0 .0)
     }
 }
 
@@ -567,9 +570,9 @@ pub fn mod_irreducible_8(a: BinaryPoly16) -> BinaryElem8 {
 
     // tmp = hi with overflow bits pre-folded
     let mut tmp = hi;
-    tmp ^= hi >> 4;  // 8-4: bits that overflow through x^4 shift
-    tmp ^= hi >> 5;  // 8-3: bits that overflow through x^3 shift
-    tmp ^= hi >> 7;  // 8-1: bits that overflow through x^1 shift
+    tmp ^= hi >> 4; // 8-4: bits that overflow through x^4 shift
+    tmp ^= hi >> 5; // 8-3: bits that overflow through x^3 shift
+    tmp ^= hi >> 7; // 8-1: bits that overflow through x^1 shift
 
     // res = lo + tmp * (x^4 + x^3 + x + 1); low 8 bits are the correct result
     let res = lo ^ tmp ^ (tmp << 4) ^ (tmp << 3) ^ (tmp << 1);
@@ -613,7 +616,10 @@ pub fn mod_irreducible_32(a: BinaryPoly64) -> BinaryElem32 {
 /// the same reduction as `mod_irreducible_32` on all 4 lanes simultaneously.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[inline]
-pub unsafe fn simd_mod_irreducible_32_x4(hi: std::arch::x86_64::__m128i, lo: std::arch::x86_64::__m128i) -> std::arch::x86_64::__m128i {
+pub unsafe fn simd_mod_irreducible_32_x4(
+    hi: std::arch::x86_64::__m128i,
+    lo: std::arch::x86_64::__m128i,
+) -> std::arch::x86_64::__m128i {
     use std::arch::x86_64::*;
 
     // Irreducible: x^32 + x^15 + x^9 + x^7 + x^4 + x^3 + 1
@@ -639,7 +645,10 @@ pub unsafe fn simd_mod_irreducible_32_x4(hi: std::arch::x86_64::__m128i, lo: std
 /// SIMD batched modular reduction for 4 BinaryPoly64 values -> 4 BinaryElem32 values (aarch64 NEON)
 #[cfg(target_arch = "aarch64")]
 #[inline]
-pub unsafe fn simd_mod_irreducible_32_x4(hi: std::arch::aarch64::uint32x4_t, lo: std::arch::aarch64::uint32x4_t) -> std::arch::aarch64::uint32x4_t {
+pub unsafe fn simd_mod_irreducible_32_x4(
+    hi: std::arch::aarch64::uint32x4_t,
+    lo: std::arch::aarch64::uint32x4_t,
+) -> std::arch::aarch64::uint32x4_t {
     use std::arch::aarch64::*;
 
     // tmp = hi ^ (hi >> 17) ^ (hi >> 23) ^ (hi >> 25) ^ (hi >> 28) ^ (hi >> 29)
@@ -669,8 +678,8 @@ pub unsafe fn simd_mod_irreducible_32_x4(hi: std::arch::aarch64::uint32x4_t, lo:
 pub fn mul_gf128_neon(a: BinaryElem128, b: BinaryElem128) -> BinaryElem128 {
     use std::arch::aarch64::*;
     unsafe {
-        let a_val = a.0.0;
-        let b_val = b.0.0;
+        let a_val = a.0 .0;
+        let b_val = b.0 .0;
 
         // Load as NEON registers
         let a_reg: uint64x2_t = std::mem::transmute(a_val);
@@ -688,7 +697,6 @@ pub fn mul_gf128_neon(a: BinaryElem128, b: BinaryElem128) -> BinaryElem128 {
         let t1a: uint64x2_t = vreinterpretq_u64_p128(vmull_p64(a_hi, b_lo));
         let t1b: uint64x2_t = vreinterpretq_u64_p128(vmull_p64(a_lo, b_hi));
         let t1 = veorq_u64(t1a, t1b);
-
 
         // Reduction step 1: fold t2 into t1
         // t1 ^= (t2_lo << 64) ^ pmull(t2_hi, poly)
@@ -747,19 +755,19 @@ pub fn mod_irreducible_128(a: BinaryPoly256) -> BinaryElem128 {
 pub fn mul_ghash_128(x: BinaryElem128, y: BinaryElem128) -> BinaryElem128 {
     let poly: u64 = 0x87;
 
-    let x_val = x.0.0;
-    let y_val = y.0.0;
+    let x_val = x.0 .0;
+    let y_val = y.0 .0;
     let x_lo = x_val as u64;
     let x_hi = (x_val >> 64) as u64;
     let y_lo = y_val as u64;
     let y_hi = (y_val >> 64) as u64;
 
     // Schoolbook: 4 CLMULs
-    let t0 = clmul64(x_lo, y_lo);           // x.lo * y.lo
-    let t2 = clmul64(x_hi, y_hi);           // x.hi * y.hi
-    let t1a = clmul64(x_hi, y_lo);          // x.hi * y.lo
-    let t1b = clmul64(x_lo, y_hi);          // x.lo * y.hi
-    let mut t1 = t1a ^ t1b;                 // combined middle
+    let t0 = clmul64(x_lo, y_lo); // x.lo * y.lo
+    let t2 = clmul64(x_hi, y_hi); // x.hi * y.hi
+    let t1a = clmul64(x_hi, y_lo); // x.hi * y.lo
+    let t1b = clmul64(x_lo, y_hi); // x.lo * y.hi
+    let mut t1 = t1a ^ t1b; // combined middle
 
     // Reduction step 1: fold t2 into t1
     // t1 ^= (t2 << 64) ^ clmul(t2_hi, poly)
@@ -844,9 +852,9 @@ macro_rules! impl_binary_elem {
             /// Divides the irreducible polynomial by a.
             /// Returns (quotient, remainder) of irreducible / a
             fn div_irreducible(a: Self) -> ($poly, $poly) {
-                assert!(a.0.0 != 0, "Cannot divide by zero");
+                assert!(a.0 .0 != 0, "Cannot divide by zero");
 
-                let shift = (a.0.0.leading_zeros() + 1) as u32;
+                let shift = (a.0 .0.leading_zeros() + 1) as u32;
                 let q0 = <$poly>::from(1).shl(shift);
                 let r0 = <$poly>::from($irr) + a.0.shl(shift);
 
@@ -865,7 +873,7 @@ macro_rules! impl_binary_elem {
             }
 
             fn inv(&self) -> Self {
-                assert!(self.0.0 != 0, "Cannot invert zero");
+                assert!(self.0 .0 != 0, "Cannot invert zero");
 
                 let (q, r) = Self::div_irreducible(*self);
                 let (_, t, s) = $egcd_fn(self.0, r);
@@ -879,11 +887,15 @@ macro_rules! impl_binary_elem {
             }
 
             fn to_u128(&self) -> u128 {
-                self.0.0 as u128
+                self.0 .0 as u128
             }
 
             fn from_u128(v: u128) -> Self {
-                let mask: u128 = if $bits == 128 { !0u128 } else { (1u128 << $bits) - 1 };
+                let mask: u128 = if $bits == 128 {
+                    !0u128
+                } else {
+                    (1u128 << $bits) - 1
+                };
                 let truncated: $prim = (v & mask) as $prim;
                 Self($poly(truncated))
             }
@@ -911,7 +923,9 @@ macro_rules! impl_binary_elem {
             fn reduce_unreduced(lo: u128, hi: u128) -> Self {
                 if $bits == 128 {
                     mod_irreducible_128(BinaryPoly256(hi, lo));
-                    unsafe { *(&mod_irreducible_128(BinaryPoly256(hi, lo)) as *const _ as *const Self) }
+                    unsafe {
+                        *(&mod_irreducible_128(BinaryPoly256(hi, lo)) as *const _ as *const Self)
+                    }
                 } else if $bits == 32 {
                     let result = mod_irreducible_32(BinaryPoly64(lo as u64));
                     unsafe { *(&result as *const _ as *const Self) }
@@ -924,7 +938,7 @@ macro_rules! impl_binary_elem {
 
             #[inline(always)]
             fn mul_by_x(self) -> Self {
-                let v = self.0.0;
+                let v = self.0 .0;
                 let top_bit = (v >> ($bits - 1)) & 1;
                 let shifted = v << 1;
                 let reduce = top_bit.wrapping_neg() & $irr;
@@ -959,17 +973,65 @@ macro_rules! impl_binary_elem {
 }
 
 // Implement From for polynomial types
-impl From<u8> for BinaryPoly8 { fn from(v: u8) -> Self { Self(v) } }
-impl From<u16> for BinaryPoly16 { fn from(v: u16) -> Self { Self(v) } }
-impl From<u32> for BinaryPoly32 { fn from(v: u32) -> Self { Self(v) } }
-impl From<u64> for BinaryPoly64 { fn from(v: u64) -> Self { Self(v) } }
-impl From<u128> for BinaryPoly128 { fn from(v: u128) -> Self { Self(v) } }
+impl From<u8> for BinaryPoly8 {
+    fn from(v: u8) -> Self {
+        Self(v)
+    }
+}
+impl From<u16> for BinaryPoly16 {
+    fn from(v: u16) -> Self {
+        Self(v)
+    }
+}
+impl From<u32> for BinaryPoly32 {
+    fn from(v: u32) -> Self {
+        Self(v)
+    }
+}
+impl From<u64> for BinaryPoly64 {
+    fn from(v: u64) -> Self {
+        Self(v)
+    }
+}
+impl From<u128> for BinaryPoly128 {
+    fn from(v: u128) -> Self {
+        Self(v)
+    }
+}
 
-impl_binary_elem!(BinaryElem8, BinaryPoly8, u8, BinaryPoly16, mod_irreducible_8, divrem8, egcd8, IRREDUCIBLE_8, 8);
-impl_binary_elem!(BinaryElem32, BinaryPoly32, u32, BinaryPoly64, mod_irreducible_32, divrem32, egcd32, IRREDUCIBLE_32, 32);
-impl_binary_elem!(BinaryElem128, BinaryPoly128, u128, BinaryPoly256, mod_irreducible_128, divrem128, egcd128, IRREDUCIBLE_128, 128);
-
-
+impl_binary_elem!(
+    BinaryElem8,
+    BinaryPoly8,
+    u8,
+    BinaryPoly16,
+    mod_irreducible_8,
+    divrem8,
+    egcd8,
+    IRREDUCIBLE_8,
+    8
+);
+impl_binary_elem!(
+    BinaryElem32,
+    BinaryPoly32,
+    u32,
+    BinaryPoly64,
+    mod_irreducible_32,
+    divrem32,
+    egcd32,
+    IRREDUCIBLE_32,
+    32
+);
+impl_binary_elem!(
+    BinaryElem128,
+    BinaryPoly128,
+    u128,
+    BinaryPoly256,
+    mod_irreducible_128,
+    divrem128,
+    egcd128,
+    IRREDUCIBLE_128,
+    128
+);
 
 // ============================================================================
 // Field extension embeddings (BinaryElem32 -> BinaryElem128)
@@ -1008,7 +1070,7 @@ pub fn embed_byte_lut() -> &'static [[u128; 256]; 4] {
                 let mut val = 0u128;
                 for b in 0..8 {
                     if (bits >> b) & 1 == 1 {
-                        val ^= (powers[byte_idx * 8 + b]).0.0;
+                        val ^= (powers[byte_idx * 8 + b]).0 .0;
                     }
                 }
                 lut[byte_idx][bits as usize] = val;
@@ -1022,7 +1084,7 @@ pub fn embed_byte_lut() -> &'static [[u128; 256]; 4] {
 #[inline]
 pub fn embed_byte(x: BinaryElem32) -> BinaryElem128 {
     let lut = embed_byte_lut();
-    let bits = x.0.0;
+    let bits = x.0 .0;
     let result = lut[0][(bits & 0xFF) as usize]
         ^ lut[1][((bits >> 8) & 0xFF) as usize]
         ^ lut[2][((bits >> 16) & 0xFF) as usize]

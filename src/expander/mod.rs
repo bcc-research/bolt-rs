@@ -10,8 +10,8 @@ pub mod optimized_ext;
 
 use crate::binary_fields::BinaryElem;
 use rand::distr::{Distribution, StandardUniform};
-use rand::{RngExt, SeedableRng};
 use rand::rngs::StdRng;
+use rand::{RngExt, SeedableRng};
 
 /// An expander matrix represented in sparse format
 pub struct ExpanderMatrix<T: BinaryElem> {
@@ -63,9 +63,13 @@ where
         let total_edges = msg_len * c;
         let num_constraints = total_edges / d;
         assert_eq!(
-            total_edges, d * num_constraints,
+            total_edges,
+            d * num_constraints,
             "msg_len * c must be divisible by d (got {}*{} = {}, d = {})",
-            msg_len, c, total_edges, d
+            msg_len,
+            c,
+            total_edges,
+            d
         );
 
         // Step 1: repeat each input index c times.
@@ -82,14 +86,17 @@ where
         // Steps 3 & 4: assign random nonzero scalars and partition into constraints.
         let mut constraints: Vec<Vec<(usize, T)>> = Vec::with_capacity(num_constraints);
         for chunk in edges.chunks(d) {
-            let mut constraint: Vec<(usize, T)> = chunk.iter().map(|&pos| {
-                let mut val: T = rng.random();
-                // Ensure nonzero coefficient
-                while val.to_u128() == 0 {
-                    val = rng.random();
-                }
-                (pos, val)
-            }).collect();
+            let mut constraint: Vec<(usize, T)> = chunk
+                .iter()
+                .map(|&pos| {
+                    let mut val: T = rng.random();
+                    // Ensure nonzero coefficient
+                    while val.to_u128() == 0 {
+                        val = rng.random();
+                    }
+                    (pos, val)
+                })
+                .collect();
             // Sort by position for cache efficiency
             constraint.sort_by_key(|&(pos, _)| pos);
             constraints.push(constraint);
@@ -109,7 +116,10 @@ where
     /// Use this when exact divisibility isn't guaranteed (e.g., Brakedown
     /// with floating-point-derived sizes).
     pub fn new_by_num_constraints_with_rng<R: RngExt>(
-        num_constraints: usize, msg_len: usize, c: usize, rng: &mut R,
+        num_constraints: usize,
+        msg_len: usize,
+        c: usize,
+        rng: &mut R,
     ) -> Self {
         use rand::seq::SliceRandom;
 
@@ -123,10 +133,13 @@ where
         edges.shuffle(rng);
 
         // Distribute edges round-robin into num_constraints buckets.
-        let mut constraints: Vec<Vec<(usize, T)>> = (0..num_constraints).map(|_| Vec::new()).collect();
+        let mut constraints: Vec<Vec<(usize, T)>> =
+            (0..num_constraints).map(|_| Vec::new()).collect();
         for (idx, &pos) in edges.iter().enumerate() {
             let mut val: T = rng.random();
-            while val.to_u128() == 0 { val = rng.random(); }
+            while val.to_u128() == 0 {
+                val = rng.random();
+            }
             constraints[idx % num_constraints].push((pos, val));
         }
 
@@ -134,7 +147,11 @@ where
             constraint.sort_by_key(|&(pos, _)| pos);
         }
 
-        Self { msg_len, constraints, c }
+        Self {
+            msg_len,
+            constraints,
+            c,
+        }
     }
 }
 
@@ -171,7 +188,11 @@ impl<T: BinaryElem> ExpanderMatrix<T> {
 
     /// Right degree d (number of entries per constraint).
     pub fn right_degree(&self) -> usize {
-        if self.constraints.is_empty() { 0 } else { self.constraints[0].len() }
+        if self.constraints.is_empty() {
+            0
+        } else {
+            self.constraints[0].len()
+        }
     }
 
     /// Create a new expander with coefficients mapped through `f`,
@@ -179,14 +200,15 @@ impl<T: BinaryElem> ExpanderMatrix<T> {
     pub fn map_coeffs<C2: BinaryElem>(&self, f: impl Fn(T) -> C2) -> ExpanderMatrix<C2> {
         ExpanderMatrix {
             msg_len: self.msg_len,
-            constraints: self.constraints.iter().map(|c| {
-                c.iter().map(|&(idx, coeff)| (idx, f(coeff))).collect()
-            }).collect(),
+            constraints: self
+                .constraints
+                .iter()
+                .map(|c| c.iter().map(|&(idx, coeff)| (idx, f(coeff))).collect())
+                .collect(),
             c: self.c,
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -199,7 +221,12 @@ mod tests {
         let num_constraints = 128;
         let d = 8;
 
-        let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(msg_len, d, d * (msg_len / num_constraints), 42);
+        let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+            msg_len,
+            d,
+            d * (msg_len / num_constraints),
+            42,
+        );
 
         assert_eq!(expander.msg_len, msg_len);
         assert_eq!(expander.num_constraints(), num_constraints);
@@ -216,11 +243,25 @@ mod tests {
         let d = 4;
         let seed = 12345;
 
-        let expander1 = ExpanderMatrix::<BinaryElem32>::new_with_seed(msg_len, d, d * (msg_len / num_constraints), seed);
-        let expander2 = ExpanderMatrix::<BinaryElem32>::new_with_seed(msg_len, d, d * (msg_len / num_constraints), seed);
+        let expander1 = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+            msg_len,
+            d,
+            d * (msg_len / num_constraints),
+            seed,
+        );
+        let expander2 = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+            msg_len,
+            d,
+            d * (msg_len / num_constraints),
+            seed,
+        );
 
         assert_eq!(expander1.constraints.len(), expander2.constraints.len());
-        for (c1, c2) in expander1.constraints.iter().zip(expander2.constraints.iter()) {
+        for (c1, c2) in expander1
+            .constraints
+            .iter()
+            .zip(expander2.constraints.iter())
+        {
             assert_eq!(c1.len(), c2.len());
         }
     }
@@ -232,12 +273,12 @@ mod tests {
         num_constraints: usize,
         n: usize,
     ) -> u64 {
-        use std::hash::{Hash, Hasher};
         use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
         let mut hasher = DefaultHasher::new();
         for ci in 0..num_constraints {
             for row in 0..n {
-                mat.get(row, msg_len + ci).0.0.hash(&mut hasher);
+                mat.get(row, msg_len + ci).0 .0.hash(&mut hasher);
             }
         }
         hasher.finish()
@@ -246,9 +287,11 @@ mod tests {
     /// E2E pipeline test: naive inner product + RS must match optimized 8-bit + RS.
     #[test]
     fn test_naive_vs_opt_e2e_ip8() {
-        use crate::binary_fields::{BinaryElem8, BinaryElem32};
+        use crate::binary_fields::{BinaryElem32, BinaryElem8};
         use crate::reed_solomon::ReedSolomonEncoding;
-        use crate::sketch_code::{encode_poly_matrix_rs_with_params, poly_to_col_major_mat_transposed};
+        use crate::sketch_code::{
+            encode_poly_matrix_rs_with_params, poly_to_col_major_mat_transposed,
+        };
         use rand::RngExt;
 
         let m = 1024;
@@ -257,7 +300,12 @@ mod tests {
         let degree = 8;
         let syndrome_len = m / compression;
 
-        let expander = ExpanderMatrix::<BinaryElem8>::new_with_seed(m, degree, degree * (m / syndrome_len), 42);
+        let expander = ExpanderMatrix::<BinaryElem8>::new_with_seed(
+            m,
+            degree,
+            degree * (m / syndrome_len),
+            42,
+        );
         let rs = ReedSolomonEncoding::<BinaryElem32>::new(syndrome_len, syndrome_len * 2);
 
         let mut rng = StdRng::seed_from_u64(99);
@@ -266,20 +314,34 @@ mod tests {
         // Naive path
         let mut mat_naive = poly_to_col_major_mat_transposed(&poly, m, n, compression);
         expander.encode_matrix_inner_product_naive::<BinaryElem32>(&mut mat_naive);
-        encode_poly_matrix_rs_with_params(&mut mat_naive, expander.msg_len, expander.num_constraints(), &rs);
+        encode_poly_matrix_rs_with_params(
+            &mut mat_naive,
+            expander.msg_len,
+            expander.num_constraints(),
+            &rs,
+        );
 
         // Optimized path
         let mut mat_opt = poly_to_col_major_mat_transposed(&poly, m, n, compression);
         expander.encode_matrix_inner_product_deferred_opt_8(&mut mat_opt);
-        encode_poly_matrix_rs_with_params(&mut mat_opt, expander.msg_len, expander.num_constraints(), &rs);
+        encode_poly_matrix_rs_with_params(
+            &mut mat_opt,
+            expander.msg_len,
+            expander.num_constraints(),
+            &rs,
+        );
 
-        assert_eq!(mat_naive.as_slice(), mat_opt.as_slice(), "Naive vs optimized IP8 e2e mismatch");
+        assert_eq!(
+            mat_naive.as_slice(),
+            mat_opt.as_slice(),
+            "Naive vs optimized IP8 e2e mismatch"
+        );
     }
 
     /// Unified correctness test: 8-bit encode methods must produce identical output.
     #[test]
     fn test_encode_8bit_all_methods() {
-        use crate::binary_fields::{BinaryElem8, BinaryElem32};
+        use crate::binary_fields::{BinaryElem32, BinaryElem8};
         use rand::RngExt;
 
         let msg_len = 1024usize;
@@ -288,11 +350,17 @@ mod tests {
         let n = 128usize;
         let seed = 42u64;
 
-        let base = ExpanderMatrix::<BinaryElem32>::new_with_seed(msg_len, d, d * (msg_len / num_constraints), seed);
+        let base = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+            msg_len,
+            d,
+            d * (msg_len / num_constraints),
+            seed,
+        );
         let expander = base.map_coeffs(|c| BinaryElem8::from_u128(c.to_u128()));
 
         let mut rng = StdRng::seed_from_u64(seed + 1000);
-        let mut mat_ref = crate::matrix::ColMajorMatrix::<BinaryElem32>::zeros(n, msg_len + num_constraints);
+        let mut mat_ref =
+            crate::matrix::ColMajorMatrix::<BinaryElem32>::zeros(n, msg_len + num_constraints);
         for col in 0..msg_len {
             for v in mat_ref.column_mut(col).iter_mut() {
                 *v = rng.random();
@@ -302,7 +370,10 @@ mod tests {
         // Reference: naive inner product (no unsafe, no SIMD, no parallelism)
         expander.encode_matrix_inner_product_naive::<BinaryElem32>(&mut mat_ref);
         let ref_hash = hash_parity_columns(&mat_ref, msg_len, num_constraints, n);
-        assert_ne!(ref_hash, 0, "Reference encoding output should be non-trivial");
+        assert_ne!(
+            ref_hash, 0,
+            "Reference encoding output should be non-trivial"
+        );
 
         let parity_start = msg_len * n;
         let parity_len = num_constraints * n;
@@ -319,7 +390,9 @@ mod tests {
             );
         };
 
-        verify("deferred_opt_8", &|m| expander.encode_matrix_inner_product_deferred_opt_8(m));
+        verify("deferred_opt_8", &|m| {
+            expander.encode_matrix_inner_product_deferred_opt_8(m)
+        });
 
         #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
         {
@@ -328,7 +401,9 @@ mod tests {
             let ctx = crate::metal_gpu::MetalContext::get();
             let ws = ctx.prepare_workspace_8(&csr, &nibble_lut, n as u32, num_constraints, 4);
 
-            verify("metal_ip_8", &|m| expander.encode_matrix_inner_product_metal_8(m, &ws, 4));
+            verify("metal_ip_8", &|m| {
+                expander.encode_matrix_inner_product_metal_8(m, &ws, 4)
+            });
         }
     }
 
@@ -345,11 +420,19 @@ mod tests {
         let n = 128usize;
         let seed = 42u64;
 
-        let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(msg_len, d, msg_len * d / num_constraints, seed);
+        let expander = ExpanderMatrix::<BinaryElem32>::new_with_seed(
+            msg_len,
+            d,
+            msg_len * d / num_constraints,
+            seed,
+        );
         let mut rng = StdRng::seed_from_u64(seed + 1000);
-        let mut mat_ref = crate::matrix::ColMajorMatrix::<BinaryElem32>::zeros(n, msg_len + num_constraints);
+        let mut mat_ref =
+            crate::matrix::ColMajorMatrix::<BinaryElem32>::zeros(n, msg_len + num_constraints);
         for col in 0..msg_len {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
 
         // CPU reference: deferred 32-bit
@@ -363,8 +446,11 @@ mod tests {
         let mut mat_metal = mat_ref.clone();
         expander.encode_matrix_inner_product_metal_32(&mut mat_metal, &ws, 4);
 
-        assert_eq!(mat_cpu.as_slice(), mat_metal.as_slice(),
-            "Metal 32-bit expander output differs from CPU");
+        assert_eq!(
+            mat_cpu.as_slice(),
+            mat_metal.as_slice(),
+            "Metal 32-bit expander output differs from CPU"
+        );
 
         // XOR path: use all-ones expander
         let expander_xor = expander.map_coeffs(|_| BinaryElem32::from_u128(1));
@@ -376,8 +462,11 @@ mod tests {
         let mut mat_xor_metal = mat_ref.clone();
         expander_xor.encode_matrix_inner_product_metal_xor(&mut mat_xor_metal, &ws_xor, 4);
 
-        assert_eq!(mat_xor_cpu.as_slice(), mat_xor_metal.as_slice(),
-            "Metal XOR expander output differs from CPU");
+        assert_eq!(
+            mat_xor_cpu.as_slice(),
+            mat_xor_metal.as_slice(),
+            "Metal XOR expander output differs from CPU"
+        );
     }
 
     /// Verify Metal Conway 8-bit expander kernel matches CPU reference.
@@ -393,11 +482,19 @@ mod tests {
         let n = 128usize;
         let seed = 42u64;
 
-        let expander = ExpanderMatrix::<ConwayGf8>::new_with_seed(msg_len, d, msg_len * d / num_constraints, seed);
+        let expander = ExpanderMatrix::<ConwayGf8>::new_with_seed(
+            msg_len,
+            d,
+            msg_len * d / num_constraints,
+            seed,
+        );
         let mut rng = StdRng::seed_from_u64(seed + 1000);
-        let mut mat_ref = crate::matrix::ColMajorMatrix::<Gf2p32Direct>::zeros(n, msg_len + num_constraints);
+        let mut mat_ref =
+            crate::matrix::ColMajorMatrix::<Gf2p32Direct>::zeros(n, msg_len + num_constraints);
         for col in 0..msg_len {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
 
         // CPU reference
@@ -411,8 +508,11 @@ mod tests {
         let mut mat_metal = mat_ref.clone();
         expander.encode_matrix_inner_product_metal_conway_8(&mut mat_metal, &ws, 4);
 
-        assert_eq!(mat_cpu.as_slice(), mat_metal.as_slice(),
-            "Metal Conway 8-bit expander output differs from CPU");
+        assert_eq!(
+            mat_cpu.as_slice(),
+            mat_metal.as_slice(),
+            "Metal Conway 8-bit expander output differs from CPU"
+        );
     }
 
     /// Verify Metal FFT-based RS encode matches CPU FFT encode.
@@ -434,7 +534,9 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(7777);
         // Fill parity columns with random data (simulating expander output)
         for col in msg_len..(msg_len + num_constraints) {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
 
         // CPU reference: run full-row RS via encode_non_systematic
@@ -445,11 +547,15 @@ mod tests {
             for row in 0..n_rows {
                 let mut buf = vec![BinaryElem32::zero(); rs_block_len];
                 for col in 0..num_constraints {
-                    unsafe { buf[col] = *ptr.add(row + (msg_len + col) * n); }
+                    unsafe {
+                        buf[col] = *ptr.add(row + (msg_len + col) * n);
+                    }
                 }
                 rs.encode_non_systematic(&mut buf);
                 for col in 0..rs_block_len {
-                    unsafe { *ptr.add(row + (msg_len + col) * n) = buf[col]; }
+                    unsafe {
+                        *ptr.add(row + (msg_len + col) * n) = buf[col];
+                    }
                 }
             }
         }
@@ -458,12 +564,19 @@ mod tests {
         let ctx = crate::metal_gpu::MetalContext::get();
         let mut mat_metal = mat_ref.clone();
         ctx.fft_rs_encode_matrix(
-            &mut mat_metal, rs.twiddles(), rs.pis(),
-            msg_len, num_constraints, rs_block_len,
+            &mut mat_metal,
+            rs.twiddles(),
+            rs.pis(),
+            msg_len,
+            num_constraints,
+            rs_block_len,
         );
 
-        assert_eq!(mat_cpu.as_slice(), mat_metal.as_slice(),
-            "Metal FFT RS output differs from CPU");
+        assert_eq!(
+            mat_cpu.as_slice(),
+            mat_metal.as_slice(),
+            "Metal FFT RS output differs from CPU"
+        );
     }
 
     /// Verify full encode+merkle produces identical roots across three paths:
@@ -479,9 +592,9 @@ mod tests {
     #[test]
     fn test_metal_pipelined_root_matches_sequential() {
         use crate::binary_fields::BinaryElem32;
+        use crate::matrix::ColMajorMatrix;
         use crate::reed_solomon::ReedSolomonEncoding;
         use crate::sketch_code::encode_poly_matrix_merkle;
-        use crate::matrix::ColMajorMatrix;
         use rand::RngExt;
         use std::sync::mpsc;
 
@@ -497,7 +610,9 @@ mod tests {
         let mut mat_ref = ColMajorMatrix::<BinaryElem32>::zeros(n_rows, total_cols);
         let mut rng = StdRng::seed_from_u64(31415);
         for col in msg_len..(msg_len + num_constraints) {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
 
         // Path 1: CPU reference. Gather → CPU RS → scatter, then CPU merkle.
@@ -508,11 +623,15 @@ mod tests {
             for row in 0..n_rows {
                 let mut buf = vec![BinaryElem32::zero(); rs_block_len];
                 for col in 0..num_constraints {
-                    unsafe { buf[col] = *ptr.add(row + (msg_len + col) * n); }
+                    unsafe {
+                        buf[col] = *ptr.add(row + (msg_len + col) * n);
+                    }
                 }
                 rs.encode_non_systematic(&mut buf);
                 for col in 0..rs_block_len {
-                    unsafe { *ptr.add(row + (msg_len + col) * n) = buf[col]; }
+                    unsafe {
+                        *ptr.add(row + (msg_len + col) * n) = buf[col];
+                    }
                 }
             }
         }
@@ -524,8 +643,12 @@ mod tests {
         // Path 2: Metal encode + main-thread merkle.
         let mut mat_seq = mat_ref.clone();
         ctx.fft_rs_encode_matrix(
-            &mut mat_seq, rs.twiddles(), rs.pis(),
-            msg_len, num_constraints, rs_block_len,
+            &mut mat_seq,
+            rs.twiddles(),
+            rs.pis(),
+            msg_len,
+            num_constraints,
+            rs_block_len,
         );
         let tree_seq = encode_poly_matrix_merkle::<BinaryElem32>(&mat_seq);
         let root_seq = tree_seq.root().expect("sequential tree has root");
@@ -533,8 +656,12 @@ mod tests {
         // Path 3: Metal encode + worker-thread merkle (pipelined handoff).
         let mut mat_pipe = mat_ref.clone();
         ctx.fft_rs_encode_matrix(
-            &mut mat_pipe, rs.twiddles(), rs.pis(),
-            msg_len, num_constraints, rs_block_len,
+            &mut mat_pipe,
+            rs.twiddles(),
+            rs.pis(),
+            msg_len,
+            num_constraints,
+            rs_block_len,
         );
 
         let (tx, rx) = mpsc::channel::<ColMajorMatrix<BinaryElem32>>();
@@ -547,10 +674,14 @@ mod tests {
         drop(tx);
         let root_pipe = worker.join().unwrap();
 
-        assert_eq!(root_cpu.root, root_seq.root,
-            "Metal sequential root differs from CPU reference");
-        assert_eq!(root_seq.root, root_pipe.root,
-            "Metal pipelined root differs from Metal sequential");
+        assert_eq!(
+            root_cpu.root, root_seq.root,
+            "Metal sequential root differs from CPU reference"
+        );
+        assert_eq!(
+            root_seq.root, root_pipe.root,
+            "Metal pipelined root differs from Metal sequential"
+        );
     }
 
     /// Verify Metal iso kernel matches CPU Gf2MatLut::apply.
@@ -591,7 +722,9 @@ mod tests {
         let mut mat_ref = crate::matrix::ColMajorMatrix::<BinaryElem32>::zeros(n_rows, block_len);
         let mut rng = StdRng::seed_from_u64(9999);
         for col in 0..msg_len {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
 
         // CPU reference: per-row gather → FFT → scatter
@@ -602,11 +735,15 @@ mod tests {
             for row in 0..n_rows {
                 let mut buf = vec![BinaryElem32::zero(); block_len];
                 for col in 0..msg_len {
-                    unsafe { buf[col] = *ptr.add(row + col * n); }
+                    unsafe {
+                        buf[col] = *ptr.add(row + col * n);
+                    }
                 }
                 rs.encode_non_systematic(&mut buf);
                 for col in 0..block_len {
-                    unsafe { *ptr.add(row + col * n) = buf[col]; }
+                    unsafe {
+                        *ptr.add(row + col * n) = buf[col];
+                    }
                 }
             }
         }
@@ -616,19 +753,25 @@ mod tests {
         let mut mat_metal = mat_ref.clone();
         ctx.fft_interleaved_rs_matrix(&mut mat_metal, rs.twiddles(), rs.pis(), msg_len, block_len);
 
-        assert_eq!(mat_cpu.as_slice(), mat_metal.as_slice(),
-            "Metal interleaved RS output differs from CPU");
+        assert_eq!(
+            mat_cpu.as_slice(),
+            mat_metal.as_slice(),
+            "Metal interleaved RS output differs from CPU"
+        );
     }
 
     /// Test BinaryElem8 arithmetic (basic field ops)
     #[test]
     fn test_binary_elem8_arithmetic() {
-        use crate::binary_fields::{BinaryElem8, BinaryElem, BinaryPoly8};
+        use crate::binary_fields::{BinaryElem, BinaryElem8, BinaryPoly8};
         use rand::RngExt;
 
         let mut rng = StdRng::seed_from_u64(42);
 
-        assert_eq!(BinaryElem8::zero() + BinaryElem8::zero(), BinaryElem8::zero());
+        assert_eq!(
+            BinaryElem8::zero() + BinaryElem8::zero(),
+            BinaryElem8::zero()
+        );
         assert_eq!(BinaryElem8::one() * BinaryElem8::one(), BinaryElem8::one());
 
         for _ in 0..200 {
@@ -663,9 +806,10 @@ mod tests {
         for _ in 0..1000 {
             let vals: [u64; 4] = [rng.random(), rng.random(), rng.random(), rng.random()];
 
-            let scalar_results: Vec<u32> = vals.iter().map(|&v| {
-                mod_irreducible_32(BinaryPoly64(v)).0 .0
-            }).collect();
+            let scalar_results: Vec<u32> = vals
+                .iter()
+                .map(|&v| mod_irreducible_32(BinaryPoly64(v)).0 .0)
+                .collect();
 
             let simd_results = unsafe {
                 let hi = _mm_set_epi32(

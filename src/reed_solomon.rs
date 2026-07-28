@@ -4,7 +4,10 @@
 //! using the FFT-based approach.
 
 use crate::binary_fields::BinaryElem;
-use crate::fft::{compute_twiddles, compute_pis, eval_sk_at_vks, fft, ifft, fft_bf32, fft_bf32_pair, fft_direct, fft_direct_pair};
+use crate::fft::{
+    compute_pis, compute_twiddles, eval_sk_at_vks, fft, fft_bf32, fft_bf32_pair, fft_direct,
+    fft_direct_pair, ifft,
+};
 
 /// Reed-Solomon encoding structure
 pub struct ReedSolomonEncoding<T: BinaryElem> {
@@ -188,7 +191,6 @@ impl<T: BinaryElem + Send + Sync + 'static> ReedSolomonEncoding<T> {
             fft(message2, &self.twiddles, false);
         }
     }
-
 }
 
 /// Convert long twiddles to short twiddles
@@ -228,7 +230,10 @@ pub fn reed_solomon<T: BinaryElem + Send + Sync + 'static>(
 /// would erroneously transmute to `BinaryElem32` and run `fft_bf32` on the
 /// wrong field representation.
 impl ReedSolomonEncoding<crate::extension_fields::Gf2p32Direct> {
-    pub fn encode_non_systematic_direct(&self, message: &mut [crate::extension_fields::Gf2p32Direct]) {
+    pub fn encode_non_systematic_direct(
+        &self,
+        message: &mut [crate::extension_fields::Gf2p32Direct],
+    ) {
         assert_eq!(message.len(), self.block_length());
         // Scale first message_length entries by pis
         let msg_len = self.message_length();
@@ -262,7 +267,7 @@ impl ReedSolomonEncoding<crate::extension_fields::Gf2p32Direct> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binary_fields::{BinaryElem32, BinaryElem128};
+    use crate::binary_fields::{BinaryElem128, BinaryElem32};
     use crate::fft::evaluate_basis;
     use rand::RngExt;
 

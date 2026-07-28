@@ -6,7 +6,7 @@
 //! 2. Reed-Solomon: encode via FFT vs reference
 //! 3. E2E: full pipeline (expander + RS + Merkle root) naive vs optimized
 
-use bolt_rs::binary_fields::{BinaryElem, BinaryElem8, BinaryElem32};
+use bolt_rs::binary_fields::{BinaryElem, BinaryElem32, BinaryElem8};
 use bolt_rs::expander::ExpanderMatrix;
 use bolt_rs::matrix::ColMajorMatrix;
 use bolt_rs::merkle_tree::Sha256Hasher;
@@ -15,9 +15,8 @@ use bolt_rs::sketch_code::{
     encode_poly_matrix_merkle_with_hasher, encode_poly_matrix_rs_with_params,
     poly_to_col_major_mat_transposed,
 };
-use rand::{RngExt, SeedableRng};
 use rand::rngs::StdRng;
-
+use rand::{RngExt, SeedableRng};
 
 // ============================================================================
 // 1. Expander: naive vs optimized 8-bit
@@ -27,21 +26,21 @@ use rand::rngs::StdRng;
 fn fuzz_expander_naive_vs_opt8() {
     let configs: Vec<(usize, usize, usize, usize)> = vec![
         // (msg_len, compression, degree, nrows)
-        (64,    4,  4,   4),
-        (128,   8,  8,   8),
-        (256,   4,  6,  16),
-        (512,   8,  8,  32),
-        (1024,  8,  8,  64),
-        (1024,  4,  4, 128),
-        (2048, 16,  8, 128),
-        (4096,  8,  8, 256),
-        (8192,  8,  8, 128),
-        (1024,  8, 12,  64),
-        (1024,  2,  8,  32),
-        (256,   8,  4,   1),  // single row
-        (256,   8,  4,   3),  // odd row count
-        (256,   8,  4,   7),  // prime row count
-        (1000,  8,  8,  50),  // non-power-of-2 everything
+        (64, 4, 4, 4),
+        (128, 8, 8, 8),
+        (256, 4, 6, 16),
+        (512, 8, 8, 32),
+        (1024, 8, 8, 64),
+        (1024, 4, 4, 128),
+        (2048, 16, 8, 128),
+        (4096, 8, 8, 256),
+        (8192, 8, 8, 128),
+        (1024, 8, 12, 64),
+        (1024, 2, 8, 32),
+        (256, 8, 4, 1),   // single row
+        (256, 8, 4, 3),   // odd row count
+        (256, 8, 4, 7),   // prime row count
+        (1000, 8, 8, 50), // non-power-of-2 everything
     ];
 
     for seed in 0u64..10 {
@@ -53,7 +52,10 @@ fn fuzz_expander_naive_vs_opt8() {
 
             // Build expander with BinaryElem32 coefficients, then map to BinaryElem8
             let base = ExpanderMatrix::<BinaryElem32>::new_by_num_constraints_with_rng(
-                num_constraints, msg_len, degree, &mut rng,
+                num_constraints,
+                msg_len,
+                degree,
+                &mut rng,
             );
             let expander = base.map_coeffs(|c| BinaryElem8::from_u128(c.to_u128()));
 
@@ -86,19 +88,19 @@ fn fuzz_expander_biregular_naive_vs_opt8() {
     // Biregular construction: exact right degree. Only configs where msg_len * c % d == 0.
     let configs: Vec<(usize, usize, usize, usize)> = vec![
         // (msg_len, c=left_degree, d=right_degree, nrows)
-        (64,    4,  32,   4),
-        (128,   8,  64,   8),
-        (256,   8,  64,  16),
-        (512,   8,  64,  32),
-        (1024,  8,  64,  64),
-        (1024,  8,  64, 128),
-        (2048,  8,  64, 128),
-        (4096,  8,  64, 256),
-        (1024,  4,  32,  64),
-        (1024, 10,  80,  64),
-        (256,   8,  64,   1),
-        (256,   8,  64,   3),
-        (256,   8,  64,   7),
+        (64, 4, 32, 4),
+        (128, 8, 64, 8),
+        (256, 8, 64, 16),
+        (512, 8, 64, 32),
+        (1024, 8, 64, 64),
+        (1024, 8, 64, 128),
+        (2048, 8, 64, 128),
+        (4096, 8, 64, 256),
+        (1024, 4, 32, 64),
+        (1024, 10, 80, 64),
+        (256, 8, 64, 1),
+        (256, 8, 64, 3),
+        (256, 8, 64, 7),
     ];
 
     for seed in 0u64..10 {
@@ -126,8 +128,12 @@ fn fuzz_expander_biregular_naive_vs_opt8() {
 
             // Verify exact right degree
             for constraint in &base.constraints {
-                assert_eq!(constraint.len(), d,
-                    "Biregular right degree mismatch: expected {d}, got {}", constraint.len());
+                assert_eq!(
+                    constraint.len(),
+                    d,
+                    "Biregular right degree mismatch: expected {d}, got {}",
+                    constraint.len()
+                );
             }
 
             assert_eq!(
@@ -146,8 +152,8 @@ fn fuzz_expander_biregular_naive_vs_opt8() {
 fn fuzz_reed_solomon_encode() {
     let configs: Vec<(usize, usize, usize)> = vec![
         // (log_msg, log_block, nrows)
-        (4, 5,  4),
-        (5, 6,  8),
+        (4, 5, 4),
+        (5, 6, 8),
         (6, 7, 16),
         (7, 8, 32),
         (8, 9, 64),
@@ -189,19 +195,26 @@ fn fuzz_reed_solomon_encode() {
                 rs.encode_in_place(&mut buf1, false);
                 rs.encode_in_place(&mut buf2, false);
 
-                assert_eq!(buf1, buf2,
-                    "RS encode not deterministic: seed={seed} log_msg={log_msg} row={row}");
+                assert_eq!(
+                    buf1, buf2,
+                    "RS encode not deterministic: seed={seed} log_msg={log_msg} row={row}"
+                );
 
                 // Verify message portion is untouched (systematic)
                 for c in 0..msg_len {
-                    assert_eq!(buf1[c], mat1.get(row, c),
-                        "RS encode modified message: seed={seed} row={row} col={c}");
+                    assert_eq!(
+                        buf1[c],
+                        mat1.get(row, c),
+                        "RS encode modified message: seed={seed} row={row} col={c}"
+                    );
                 }
 
                 // Verify parity is non-trivial
                 let parity_nonzero = (msg_len..block_len).any(|c| buf1[c].to_u128() != 0);
-                assert!(parity_nonzero,
-                    "RS parity all zeros: seed={seed} log_msg={log_msg} row={row}");
+                assert!(
+                    parity_nonzero,
+                    "RS parity all zeros: seed={seed} log_msg={log_msg} row={row}"
+                );
             }
         }
     }
@@ -215,17 +228,17 @@ fn fuzz_reed_solomon_encode() {
 fn fuzz_e2e_naive_vs_opt_merkle_root() {
     let configs: Vec<(usize, usize, usize, usize)> = vec![
         // (m, n, compression, degree)
-        (64,    4,  4, 4),
-        (128,   8,  8, 8),
-        (256,  16,  8, 8),
-        (512,   8,  4, 6),
-        (1024, 16,  8, 8),
-        (1024, 32,  8, 8),
-        (2048,  8,  8, 8),
-        (4096, 16,  8, 8),
-        (256,   1,  8, 4),   // single row
-        (256,   3,  4, 4),   // odd rows
-        (256,   7,  4, 4),   // prime rows
+        (64, 4, 4, 4),
+        (128, 8, 8, 8),
+        (256, 16, 8, 8),
+        (512, 8, 4, 6),
+        (1024, 16, 8, 8),
+        (1024, 32, 8, 8),
+        (2048, 8, 8, 8),
+        (4096, 16, 8, 8),
+        (256, 1, 8, 4), // single row
+        (256, 3, 4, 4), // odd rows
+        (256, 7, 4, 4), // prime rows
     ];
 
     for seed in 0u64..5 {
@@ -234,7 +247,10 @@ fn fuzz_e2e_naive_vs_opt_merkle_root() {
 
             let mut rng = StdRng::seed_from_u64(seed * 5000 + m as u64 + n as u64);
             let base = ExpanderMatrix::<BinaryElem32>::new_by_num_constraints_with_rng(
-                syndrome_len, m, degree, &mut rng,
+                syndrome_len,
+                m,
+                degree,
+                &mut rng,
             );
             let expander = base.map_coeffs(|c| BinaryElem8::from_u128(c.to_u128()));
 
@@ -248,14 +264,20 @@ fn fuzz_e2e_naive_vs_opt_merkle_root() {
             let mut mat_naive = poly_to_col_major_mat_transposed(&poly, m, n, compression);
             expander.encode_matrix_inner_product_naive::<BinaryElem32>(&mut mat_naive);
             encode_poly_matrix_rs_with_params(
-                &mut mat_naive, expander.msg_len, expander.num_constraints(), &rs,
+                &mut mat_naive,
+                expander.msg_len,
+                expander.num_constraints(),
+                &rs,
             );
 
             // Optimized path
             let mut mat_opt = poly_to_col_major_mat_transposed(&poly, m, n, compression);
             expander.encode_matrix_inner_product_deferred_opt_8(&mut mat_opt);
             encode_poly_matrix_rs_with_params(
-                &mut mat_opt, expander.msg_len, expander.num_constraints(), &rs,
+                &mut mat_opt,
+                expander.msg_len,
+                expander.num_constraints(),
+                &rs,
             );
 
             // Compare raw encoded data
@@ -265,17 +287,27 @@ fn fuzz_e2e_naive_vs_opt_merkle_root() {
             );
 
             // Also compare Merkle roots (both SHA256 and Blake3)
-            let tree_naive_sha = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat_naive);
-            let tree_opt_sha = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat_opt);
+            let tree_naive_sha =
+                encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat_naive);
+            let tree_opt_sha =
+                encode_poly_matrix_merkle_with_hasher::<BinaryElem32, Sha256Hasher>(&mat_opt);
             assert_eq!(
-                tree_naive_sha.root(), tree_opt_sha.root(),
+                tree_naive_sha.root(),
+                tree_opt_sha.root(),
                 "SHA256 Merkle root mismatch: seed={seed} m={m} n={n}"
             );
 
-            let tree_naive_b3 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, bolt_rs::merkle_tree::Blake3Hasher>(&mat_naive);
-            let tree_opt_b3 = encode_poly_matrix_merkle_with_hasher::<BinaryElem32, bolt_rs::merkle_tree::Blake3Hasher>(&mat_opt);
+            let tree_naive_b3 = encode_poly_matrix_merkle_with_hasher::<
+                BinaryElem32,
+                bolt_rs::merkle_tree::Blake3Hasher,
+            >(&mat_naive);
+            let tree_opt_b3 = encode_poly_matrix_merkle_with_hasher::<
+                BinaryElem32,
+                bolt_rs::merkle_tree::Blake3Hasher,
+            >(&mat_opt);
             assert_eq!(
-                tree_naive_b3.root(), tree_opt_b3.root(),
+                tree_naive_b3.root(),
+                tree_opt_b3.root(),
                 "Blake3 Merkle root mismatch: seed={seed} m={m} n={n}"
             );
         }
@@ -290,12 +322,12 @@ fn fuzz_e2e_naive_vs_opt_merkle_root() {
 fn fuzz_expander_extreme_params() {
     let configs: Vec<(usize, usize, usize, usize)> = vec![
         // (msg_len, num_constraints, degree, nrows)
-        (16,    1,   4,   4),  // very few constraints
-        (16,    8,   2,   4),  // low degree
-        (16,    8,  15,   4),  // degree almost = msg_len
-        (1024,  1,   1, 128),  // single constraint, degree 1
-        (4096, 512,  1, 128),  // degree 1
-        (4096, 512, 16, 128),  // high degree
+        (16, 1, 4, 4),        // very few constraints
+        (16, 8, 2, 4),        // low degree
+        (16, 8, 15, 4),       // degree almost = msg_len
+        (1024, 1, 1, 128),    // single constraint, degree 1
+        (4096, 512, 1, 128),  // degree 1
+        (4096, 512, 16, 128), // high degree
     ];
 
     for seed in 0u64..20 {
@@ -307,7 +339,10 @@ fn fuzz_expander_extreme_params() {
 
             let mut rng = StdRng::seed_from_u64(seed * 7000 + msg_len as u64);
             let base = ExpanderMatrix::<BinaryElem32>::new_by_num_constraints_with_rng(
-                num_constraints, msg_len, degree, &mut rng,
+                num_constraints,
+                msg_len,
+                degree,
+                &mut rng,
             );
             let expander = base.map_coeffs(|c| BinaryElem8::from_u128(c.to_u128()));
 
@@ -340,8 +375,8 @@ fn fuzz_expander_extreme_params() {
 #[test]
 fn fuzz_ligerito_prove_verify_tiny() {
     use bolt_rs::ligerito_recursive::{
-        ProverConfig, VerifierConfig, recursive_prover, recursive_verifier,
-        HashMethod, EncodeMethod,
+        recursive_prover, recursive_verifier, EncodeMethod, HashMethod, ProverConfig,
+        VerifierConfig,
     };
 
     let inv_rate = 2;
@@ -367,9 +402,18 @@ fn fuzz_ligerito_prove_verify_tiny() {
         let poly: Vec<BinaryElem32> = (0..256).map(|_| rng.random()).collect();
 
         let proof = recursive_prover::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-            &prover_config, &poly, 4, HashMethod::Cpu, EncodeMethod::Cpu);
+            &prover_config,
+            &poly,
+            4,
+            HashMethod::Cpu,
+            EncodeMethod::Cpu,
+        );
         let ok = recursive_verifier::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-            &verifier_config, &proof, 4, inv_rate);
+            &verifier_config,
+            &proof,
+            4,
+            inv_rate,
+        );
         assert!(ok, "prove+verify failed for seed={seed}");
     }
 }
@@ -377,8 +421,8 @@ fn fuzz_ligerito_prove_verify_tiny() {
 #[test]
 fn fuzz_ligerito_prove_verify_small() {
     use bolt_rs::ligerito_recursive::{
-        ProverConfig, VerifierConfig, recursive_prover, recursive_verifier,
-        HashMethod, EncodeMethod,
+        recursive_prover, recursive_verifier, EncodeMethod, HashMethod, ProverConfig,
+        VerifierConfig,
     };
 
     let inv_rate = 2;
@@ -409,9 +453,18 @@ fn fuzz_ligerito_prove_verify_small() {
         let poly: Vec<BinaryElem32> = (0..4096).map(|_| rng.random()).collect();
 
         let proof = recursive_prover::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-            &prover_config, &poly, 8, HashMethod::Cpu, EncodeMethod::Cpu);
+            &prover_config,
+            &poly,
+            8,
+            HashMethod::Cpu,
+            EncodeMethod::Cpu,
+        );
         let ok = recursive_verifier::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-            &verifier_config, &proof, 8, inv_rate);
+            &verifier_config,
+            &proof,
+            8,
+            inv_rate,
+        );
         assert!(ok, "prove+verify failed for seed={}", seed + 100);
     }
 }
@@ -419,15 +472,19 @@ fn fuzz_ligerito_prove_verify_small() {
 #[test]
 fn fuzz_ligerito_prove_verify_varied_configs() {
     use bolt_rs::ligerito_recursive::{
-        ProverConfig, VerifierConfig, recursive_prover, recursive_verifier,
-        HashMethod, EncodeMethod,
+        recursive_prover, recursive_verifier, EncodeMethod, HashMethod, ProverConfig,
+        VerifierConfig,
     };
 
     let inv_rate = 2;
 
     // Config A: 2^10 poly, 1 step, 4 rows
     // ks[i] must equal log2(dims[i].1) for verify_ligero consistency
-    let configs: Vec<(ProverConfig<BinaryElem32, BinaryElem32>, VerifierConfig, usize)> = vec![
+    let configs: Vec<(
+        ProverConfig<BinaryElem32, BinaryElem32>,
+        VerifierConfig,
+        usize,
+    )> = vec![
         (
             ProverConfig {
                 recursive_steps: 1,
@@ -478,9 +535,18 @@ fn fuzz_ligerito_prove_verify_varied_configs() {
             let poly: Vec<BinaryElem32> = (0..*n).map(|_| rng.random()).collect();
 
             let proof = recursive_prover::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-                prover_config, &poly, 8, HashMethod::Cpu, EncodeMethod::Cpu);
+                prover_config,
+                &poly,
+                8,
+                HashMethod::Cpu,
+                EncodeMethod::Cpu,
+            );
             let ok = recursive_verifier::<BinaryElem32, BinaryElem32, Sha256Hasher>(
-                verifier_config, &proof, 8, inv_rate);
+                verifier_config,
+                &proof,
+                8,
+                inv_rate,
+            );
             assert!(ok, "prove+verify failed for config={ci} seed={seed}");
         }
     }
@@ -490,8 +556,8 @@ fn fuzz_ligerito_prove_verify_varied_configs() {
 fn fuzz_ligerito_prove_verify_mixed_field() {
     use bolt_rs::binary_fields::BinaryElem128;
     use bolt_rs::ligerito_recursive::{
-        ProverConfig, VerifierConfig, recursive_prover, recursive_verifier,
-        HashMethod, EncodeMethod,
+        recursive_prover, recursive_verifier, EncodeMethod, HashMethod, ProverConfig,
+        VerifierConfig,
     };
 
     let inv_rate = 2;
@@ -504,7 +570,10 @@ fn fuzz_ligerito_prove_verify_mixed_field() {
         ks: vec![2],
         initial_rs: ReedSolomonEncoding::new(1 << 6, (1 << 6) * inv_rate),
         recursive_rs: vec![
-            bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(1 << 4, (1 << 4) * inv_rate),
+            bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(
+                1 << 4,
+                (1 << 4) * inv_rate,
+            ),
         ],
     };
     let verifier_config = VerifierConfig {
@@ -520,9 +589,22 @@ fn fuzz_ligerito_prove_verify_mixed_field() {
         let poly: Vec<BinaryElem32> = (0..256).map(|_| rng.random()).collect();
 
         let proof = recursive_prover::<BinaryElem32, BinaryElem128, Sha256Hasher>(
-            &prover_config, &poly, 4, HashMethod::Cpu, EncodeMethod::Cpu);
+            &prover_config,
+            &poly,
+            4,
+            HashMethod::Cpu,
+            EncodeMethod::Cpu,
+        );
         let ok = recursive_verifier::<BinaryElem32, BinaryElem128, Sha256Hasher>(
-            &verifier_config, &proof, 4, inv_rate);
-        assert!(ok, "mixed-field prove+verify failed for seed={}", seed + 500);
+            &verifier_config,
+            &proof,
+            4,
+            inv_rate,
+        );
+        assert!(
+            ok,
+            "mixed-field prove+verify failed for seed={}",
+            seed + 500
+        );
     }
 }

@@ -76,12 +76,20 @@ fn detect_cache_info() -> CacheInfo {
 
     #[cfg(target_os = "macos")]
     {
-        info = if let Some(i) = detect_macos() { i } else { fallback_defaults() };
+        info = if let Some(i) = detect_macos() {
+            i
+        } else {
+            fallback_defaults()
+        };
     }
 
     #[cfg(target_os = "linux")]
     {
-        info = if let Some(i) = detect_linux() { i } else { fallback_defaults() };
+        info = if let Some(i) = detect_linux() {
+            i
+        } else {
+            fallback_defaults()
+        };
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -109,7 +117,11 @@ fn measure_streaming_bandwidth(l2_size: usize) -> f64 {
     // Touch each page to fault them in and prevent LLVM from inferring
     // "all zero" too cheaply. Write a non-zero pattern that depends on
     // the index so the compiler can't trivially constant-fold it.
-    let cl = if cfg!(target_arch = "aarch64") { 128 } else { 64 };
+    let cl = if cfg!(target_arch = "aarch64") {
+        128
+    } else {
+        64
+    };
     {
         let mut i = 0usize;
         while i < size {
@@ -239,16 +251,31 @@ mod tests {
     #[test]
     fn detected_values_are_sane() {
         let info = CacheInfo::get();
-        assert!(info.l1d_size >= 8 * 1024, "L1d too small: {}", info.l1d_size);
-        assert!(info.l1d_size <= 1024 * 1024, "L1d too large: {}", info.l1d_size);
+        assert!(
+            info.l1d_size >= 8 * 1024,
+            "L1d too small: {}",
+            info.l1d_size
+        );
+        assert!(
+            info.l1d_size <= 1024 * 1024,
+            "L1d too large: {}",
+            info.l1d_size
+        );
         assert!(info.l2_size >= 64 * 1024, "L2 too small: {}", info.l2_size);
-        assert!(info.l2_size <= 256 * 1024 * 1024, "L2 too large: {}", info.l2_size);
+        assert!(
+            info.l2_size <= 256 * 1024 * 1024,
+            "L2 too large: {}",
+            info.l2_size
+        );
         assert!(info.l2_size > info.l1d_size, "L2 should be larger than L1d");
         // stream_bw is allowed to be 0.0 (treated as "measurement skipped"
         // sentinel by prefetch_config — falls back to depth=16). It just
         // can't be negative or NaN.
-        assert!(info.stream_bw >= 0.0 && info.stream_bw.is_finite(),
-            "stream_bw must be a non-negative finite f64: {}", info.stream_bw);
+        assert!(
+            info.stream_bw >= 0.0 && info.stream_bw.is_finite(),
+            "stream_bw must be a non-negative finite f64: {}",
+            info.stream_bw
+        );
     }
 
     #[test]

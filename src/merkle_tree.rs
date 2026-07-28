@@ -124,7 +124,7 @@ pub struct Keccak256Hasher;
 impl MerkleHasher for Keccak256Hasher {
     #[inline]
     fn hash_leaf(data: &[u8]) -> [u8; 32] {
-        use sha3::{Keccak256, Digest};
+        use sha3::{Digest, Keccak256};
         let mut h = Keccak256::new();
         h.update(data);
         h.finalize().into()
@@ -132,7 +132,7 @@ impl MerkleHasher for Keccak256Hasher {
 
     #[inline]
     fn hash_siblings(left: &[u8], right: &[u8]) -> [u8; 32] {
-        use sha3::{Keccak256, Digest};
+        use sha3::{Digest, Keccak256};
         let mut h = Keccak256::new();
         h.update(left);
         h.update(right);
@@ -171,7 +171,10 @@ impl<H: MerkleHasher> MerkleTree<H> {
     /// Each leaf is hashed with the chosen hasher
     pub fn build<T: AsRef<[u8]> + Sync>(leaves: &[T]) -> Self {
         if leaves.is_empty() {
-            return Self { layers: vec![], _phantom: PhantomData };
+            return Self {
+                layers: vec![],
+                _phantom: PhantomData,
+            };
         }
 
         let n = leaves.len();
@@ -192,13 +195,19 @@ impl<H: MerkleHasher> MerkleTree<H> {
             current_n = next_n;
         }
 
-        Self { layers, _phantom: PhantomData }
+        Self {
+            layers,
+            _phantom: PhantomData,
+        }
     }
 
     /// Build a Merkle tree that handles odd numbers of elements
     pub fn build_odd<T: AsRef<[u8]> + Sync>(leaves: &[T]) -> Self {
         if leaves.is_empty() {
-            return Self { layers: vec![], _phantom: PhantomData };
+            return Self {
+                layers: vec![],
+                _phantom: PhantomData,
+            };
         }
 
         let n = leaves.len();
@@ -216,13 +225,17 @@ impl<H: MerkleHasher> MerkleTree<H> {
         while current_n > 1 {
             let next_n = (current_n + 1) / 2;
             let is_odd = current_n % 2 == 1;
-            let next_layer = build_next_layer_odd::<H>(current_layer, current_n, is_odd, &dummy_hash);
+            let next_layer =
+                build_next_layer_odd::<H>(current_layer, current_n, is_odd, &dummy_hash);
             layers.push(next_layer);
             current_layer = layers.last().unwrap();
             current_n = next_n;
         }
 
-        Self { layers, _phantom: PhantomData }
+        Self {
+            layers,
+            _phantom: PhantomData,
+        }
     }
 
     /// Hash contiguous fixed-stride columns directly from a raw pointer.
@@ -264,7 +277,10 @@ impl<H: MerkleHasher> MerkleTree<H> {
     /// `leaf_hashes` must be a flat byte array with 32 bytes per leaf.
     pub fn build_odd_from_hashes(leaf_hashes: Vec<u8>, n: usize) -> Self {
         if n == 0 {
-            return Self { layers: vec![], _phantom: PhantomData };
+            return Self {
+                layers: vec![],
+                _phantom: PhantomData,
+            };
         }
 
         let mut layers = vec![leaf_hashes];
@@ -276,13 +292,17 @@ impl<H: MerkleHasher> MerkleTree<H> {
         while current_n > 1 {
             let next_n = (current_n + 1) / 2;
             let is_odd = current_n % 2 == 1;
-            let next_layer = build_next_layer_odd::<H>(current_layer, current_n, is_odd, &dummy_hash);
+            let next_layer =
+                build_next_layer_odd::<H>(current_layer, current_n, is_odd, &dummy_hash);
             layers.push(next_layer);
             current_layer = layers.last().unwrap();
             current_n = next_n;
         }
 
-        Self { layers, _phantom: PhantomData }
+        Self {
+            layers,
+            _phantom: PhantomData,
+        }
     }
 
     /// Get the root of the tree
@@ -313,7 +333,8 @@ impl<H: MerkleHasher> MerkleTree<H> {
 
         for i in 0..depth {
             let current_layer = FlatLayerView(&self.layers[i]);
-            queries_cnt = ith_layer_prove(&current_layer, queries_cnt, &mut queries_buf, &mut proof);
+            queries_cnt =
+                ith_layer_prove(&current_layer, queries_cnt, &mut queries_buf, &mut proof);
         }
 
         MerkleProof { proof }
@@ -330,16 +351,23 @@ impl<H: MerkleHasher> MerkleTree<H> {
         let proof_elements = proof.proof.clone();
 
         // Hash the leaves
-        let mut layer: Vec<Vec<u8>> = leaves.iter().map(|leaf| {
-            H::hash_leaf(leaf.as_ref()).to_vec()
-        }).collect();
+        let mut layer: Vec<Vec<u8>> = leaves
+            .iter()
+            .map(|leaf| H::hash_leaf(leaf.as_ref()).to_vec())
+            .collect();
         let mut queries: Vec<usize> = leaf_indices.iter().map(|&i| i - 1).collect();
 
         let mut curr_cnt = queries.len();
         let mut proof_cnt = 0;
 
         for _ in 0..depth {
-            let result = verify_ith_layer::<H>(&mut layer, &mut queries, curr_cnt, &proof_elements, proof_cnt);
+            let result = verify_ith_layer::<H>(
+                &mut layer,
+                &mut queries,
+                curr_cnt,
+                &proof_elements,
+                proof_cnt,
+            );
             curr_cnt = result.0;
             proof_cnt = result.1;
         }
@@ -406,7 +434,12 @@ fn build_next_layer<H: MerkleHasher>(current_layer: &[u8], current_n: usize) -> 
 }
 
 /// Build the next layer of the tree (handling odd sizes)
-fn build_next_layer_odd<H: MerkleHasher>(current_layer: &[u8], current_n: usize, is_odd: bool, dummy_hash: &[u8; 32]) -> Vec<u8> {
+fn build_next_layer_odd<H: MerkleHasher>(
+    current_layer: &[u8],
+    current_n: usize,
+    is_odd: bool,
+    dummy_hash: &[u8; 32],
+) -> Vec<u8> {
     let next_n = (current_n + 1) / 2;
     let mut next_layer = vec![0u8; 32 * next_n];
 
@@ -589,7 +622,8 @@ mod tests {
         let root = tree.root().unwrap();
 
         let proof = tree.prove(&[1]);
-        let verified = MerkleTree::<Sha256Hasher>::verify(&root, &proof, tree.depth(), &[leaves[0]], &[1]);
+        let verified =
+            MerkleTree::<Sha256Hasher>::verify(&root, &proof, tree.depth(), &[leaves[0]], &[1]);
         assert!(verified);
     }
 
@@ -602,7 +636,13 @@ mod tests {
         let indices = vec![1, 3, 7, 12];
         let queried_leaves: Vec<[u8; 32]> = indices.iter().map(|&i| leaves[i - 1]).collect();
         let proof = tree.prove(&indices);
-        let verified = MerkleTree::<Sha256Hasher>::verify(&root, &proof, tree.depth(), &queried_leaves, &indices);
+        let verified = MerkleTree::<Sha256Hasher>::verify(
+            &root,
+            &proof,
+            tree.depth(),
+            &queried_leaves,
+            &indices,
+        );
         assert!(verified);
     }
 
@@ -614,7 +654,8 @@ mod tests {
 
         let proof = tree.prove(&[1]);
         let wrong_leaf = [1u8; 32];
-        let verified = MerkleTree::<Sha256Hasher>::verify(&root, &proof, tree.depth(), &[wrong_leaf], &[1]);
+        let verified =
+            MerkleTree::<Sha256Hasher>::verify(&root, &proof, tree.depth(), &[wrong_leaf], &[1]);
         assert!(!verified);
     }
 
@@ -637,7 +678,8 @@ mod tests {
         let root = tree.root().unwrap();
 
         let proof = tree.prove(&[1]);
-        let verified = MerkleTree::<Blake3Hasher>::verify(&root, &proof, tree.depth(), &[leaves[0]], &[1]);
+        let verified =
+            MerkleTree::<Blake3Hasher>::verify(&root, &proof, tree.depth(), &[leaves[0]], &[1]);
         assert!(verified);
     }
 
@@ -650,7 +692,13 @@ mod tests {
         let indices = vec![1, 3, 7, 12];
         let queried_leaves: Vec<[u8; 32]> = indices.iter().map(|&i| leaves[i - 1]).collect();
         let proof = tree.prove(&indices);
-        let verified = MerkleTree::<Blake3Hasher>::verify(&root, &proof, tree.depth(), &queried_leaves, &indices);
+        let verified = MerkleTree::<Blake3Hasher>::verify(
+            &root,
+            &proof,
+            tree.depth(),
+            &queried_leaves,
+            &indices,
+        );
         assert!(verified);
     }
 
@@ -662,7 +710,8 @@ mod tests {
 
         let proof = tree.prove(&[1]);
         let wrong_leaf = [1u8; 32];
-        let verified = MerkleTree::<Blake3Hasher>::verify(&root, &proof, tree.depth(), &[wrong_leaf], &[1]);
+        let verified =
+            MerkleTree::<Blake3Hasher>::verify(&root, &proof, tree.depth(), &[wrong_leaf], &[1]);
         assert!(!verified);
     }
 
@@ -690,7 +739,13 @@ mod tests {
                     let indices = vec![1, 3, 7, 12];
                     let queried: Vec<[u8; 32]> = indices.iter().map(|&i| leaves[i - 1]).collect();
                     let proof = tree.prove(&indices);
-                    let ok = MerkleTree::<$hasher>::verify(&root, &proof, tree.depth(), &queried, &indices);
+                    let ok = MerkleTree::<$hasher>::verify(
+                        &root,
+                        &proof,
+                        tree.depth(),
+                        &queried,
+                        &indices,
+                    );
                     assert!(ok);
                 }
 
@@ -701,15 +756,16 @@ mod tests {
                     let root = tree.root().unwrap();
                     let proof = tree.prove(&[1]);
                     let wrong = [1u8; 32];
-                    let ok = MerkleTree::<$hasher>::verify(&root, &proof, tree.depth(), &[wrong], &[1]);
+                    let ok =
+                        MerkleTree::<$hasher>::verify(&root, &proof, tree.depth(), &[wrong], &[1]);
                     assert!(!ok);
                 }
             }
         };
     }
 
-    hash_family_tests!(blake2s_tests,   Blake2sHasher);
-    hash_family_tests!(blake2b_tests,   Blake2bHasher);
+    hash_family_tests!(blake2s_tests, Blake2sHasher);
+    hash_family_tests!(blake2b_tests, Blake2bHasher);
     hash_family_tests!(keccak256_tests, Keccak256Hasher);
 
     // --- Cross-hasher: roots must all differ ---
@@ -718,16 +774,34 @@ mod tests {
     fn test_all_hashers_produce_distinct_roots() {
         let leaves = make_leaves();
         let roots = [
-            MerkleTree::<Sha256Hasher>::build(&leaves).root().unwrap().root,
-            MerkleTree::<Blake3Hasher>::build(&leaves).root().unwrap().root,
-            MerkleTree::<Blake2sHasher>::build(&leaves).root().unwrap().root,
-            MerkleTree::<Blake2bHasher>::build(&leaves).root().unwrap().root,
-            MerkleTree::<Keccak256Hasher>::build(&leaves).root().unwrap().root,
+            MerkleTree::<Sha256Hasher>::build(&leaves)
+                .root()
+                .unwrap()
+                .root,
+            MerkleTree::<Blake3Hasher>::build(&leaves)
+                .root()
+                .unwrap()
+                .root,
+            MerkleTree::<Blake2sHasher>::build(&leaves)
+                .root()
+                .unwrap()
+                .root,
+            MerkleTree::<Blake2bHasher>::build(&leaves)
+                .root()
+                .unwrap()
+                .root,
+            MerkleTree::<Keccak256Hasher>::build(&leaves)
+                .root()
+                .unwrap()
+                .root,
         ];
         for i in 0..roots.len() {
             for j in (i + 1)..roots.len() {
-                assert_ne!(roots[i], roots[j],
-                    "hashers {} and {} produced the same root", i, j);
+                assert_ne!(
+                    roots[i], roots[j],
+                    "hashers {} and {} produced the same root",
+                    i, j
+                );
             }
         }
     }

@@ -22,7 +22,9 @@ pub struct ColMajorMatrix<T> {
 
 impl<T: BinaryElem> ColMajorMatrix<T> {
     /// Consume the matrix and return its underlying Vec.
-    pub fn into_vec(self) -> Vec<T> { self.data }
+    pub fn into_vec(self) -> Vec<T> {
+        self.data
+    }
 
     /// Create a new matrix filled with zeros
     pub fn zeros(num_rows: usize, num_cols: usize) -> Self {
@@ -275,20 +277,26 @@ mod tests {
 
         // Check row extraction
         let row0 = mat.row_to_vec(0);
-        assert_eq!(row0, vec![
-            BinaryElem32::from(0u32),  // col 0
-            BinaryElem32::from(10u32), // col 1
-            BinaryElem32::from(20u32), // col 2
-            BinaryElem32::from(30u32), // col 3
-        ]);
+        assert_eq!(
+            row0,
+            vec![
+                BinaryElem32::from(0u32),  // col 0
+                BinaryElem32::from(10u32), // col 1
+                BinaryElem32::from(20u32), // col 2
+                BinaryElem32::from(30u32), // col 3
+            ]
+        );
 
         let row1 = mat.row_to_vec(1);
-        assert_eq!(row1, vec![
-            BinaryElem32::from(1u32),
-            BinaryElem32::from(11u32),
-            BinaryElem32::from(21u32),
-            BinaryElem32::from(31u32),
-        ]);
+        assert_eq!(
+            row1,
+            vec![
+                BinaryElem32::from(1u32),
+                BinaryElem32::from(11u32),
+                BinaryElem32::from(21u32),
+                BinaryElem32::from(31u32),
+            ]
+        );
     }
 
     #[test]
@@ -298,9 +306,7 @@ mod tests {
         let expander_compression = 2;
 
         // Create polynomial: 0, 1, 2, ..., m*n - 1
-        let poly: Vec<BinaryElem32> = (0..(m * n) as u32)
-            .map(BinaryElem32::from)
-            .collect();
+        let poly: Vec<BinaryElem32> = (0..(m * n) as u32).map(BinaryElem32::from).collect();
 
         let mat = poly_to_col_major_mat(&poly, m, n, expander_compression);
 
