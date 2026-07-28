@@ -2,8 +2,11 @@
 //! embedding (T→U), multiplication (U×U), and the combined fold.
 //! Also benchmarks the tower field approach where embedding is free.
 
-use bolt_rs::binary_fields::{BinaryElem, BinaryElem32, BinaryElem128, embed_byte};
-use bolt_rs::tower128::{tower_to_mono_lut, partial_eval_tower_rlc, partial_eval_tower_rlc_tiled, partial_eval_tower_rlc_tiled_lut};
+use bolt_rs::binary_fields::{embed_byte, BinaryElem, BinaryElem128, BinaryElem32};
+use bolt_rs::tower128::{
+    partial_eval_tower_rlc, partial_eval_tower_rlc_tiled, partial_eval_tower_rlc_tiled_lut,
+    tower_to_mono_lut,
+};
 use rand::RngExt;
 use std::time::Instant;
 
@@ -39,65 +42,109 @@ fn main() {
     let n = 1usize << log_n;
     let half = n / 2;
 
-    eprintln!("Generating random polynomial (2^{} = {} elements, T=BinaryElem32)...", log_n, n);
+    eprintln!(
+        "Generating random polynomial (2^{} = {} elements, T=BinaryElem32)...",
+        log_n, n
+    );
     let mut rng = rand::rng();
     let poly: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
     let r: BinaryElem128 = rng.random();
 
     // === 1a. Embedding: nibble LUT (8 lookups) ===
-    eprintln!("\n--- Embedding: nibble LUT (8 lookups, 2^{} elements) ---", log_n);
+    eprintln!(
+        "\n--- Embedding: nibble LUT (8 lookups, 2^{} elements) ---",
+        log_n
+    );
     let t0 = Instant::now();
     let mut sink = 0u128;
     for &x in &poly {
         sink ^= embed_nibble(x).to_u128();
     }
     let dt_nibble = t0.elapsed();
-    eprintln!("  Nibble LUT: {:.2?}  ({:.2} ns/elem)", dt_nibble, dt_nibble.as_nanos() as f64 / n as f64);
-    if sink == 0xDEAD { eprintln!("{}", sink); }
+    eprintln!(
+        "  Nibble LUT: {:.2?}  ({:.2} ns/elem)",
+        dt_nibble,
+        dt_nibble.as_nanos() as f64 / n as f64
+    );
+    if sink == 0xDEAD {
+        eprintln!("{}", sink);
+    }
 
     // === 1b. Embedding: byte LUT (4 lookups) ===
-    eprintln!("\n--- Embedding: byte LUT (4 lookups, 2^{} elements) ---", log_n);
+    eprintln!(
+        "\n--- Embedding: byte LUT (4 lookups, 2^{} elements) ---",
+        log_n
+    );
     let t0 = Instant::now();
     let embedded: Vec<BinaryElem128> = poly.iter().map(|&x| embed_byte(x)).collect();
     let dt_byte = t0.elapsed();
-    eprintln!("  Byte LUT:   {:.2?}  ({:.2} ns/elem)", dt_byte, dt_byte.as_nanos() as f64 / n as f64);
-    eprintln!("  Speedup:    {:.2}x", dt_nibble.as_nanos() as f64 / dt_byte.as_nanos() as f64);
+    eprintln!(
+        "  Byte LUT:   {:.2?}  ({:.2} ns/elem)",
+        dt_byte,
+        dt_byte.as_nanos() as f64 / n as f64
+    );
+    eprintln!(
+        "  Speedup:    {:.2}x",
+        dt_nibble.as_nanos() as f64 / dt_byte.as_nanos() as f64
+    );
 
     // === 2. Multiply only: U × U for half elements ===
-    eprintln!("\n--- Multiply only (2^{} U multiplications) ---", log_n - 1);
+    eprintln!(
+        "\n--- Multiply only (2^{} U multiplications) ---",
+        log_n - 1
+    );
     let t0 = Instant::now();
     let mut sink2 = BinaryElem128::zero();
     for i in 0..half {
         sink2 = sink2 + r * embedded[i];
     }
     let dt_mul = t0.elapsed();
-    eprintln!("  Multiply:   {:.2?}  ({:.2} ns/elem)", dt_mul, dt_mul.as_nanos() as f64 / half as f64);
-    if sink2 == BinaryElem128::from_u128(0xDEAD) { eprintln!("{}", sink2.to_u128()); }
+    eprintln!(
+        "  Multiply:   {:.2?}  ({:.2} ns/elem)",
+        dt_mul,
+        dt_mul.as_nanos() as f64 / half as f64
+    );
+    if sink2 == BinaryElem128::from_u128(0xDEAD) {
+        eprintln!("{}", sink2.to_u128());
+    }
 
     // === 3. First fold — sequential ===
     eprintln!("\n--- First fold seq (2^{} pairs) ---", log_n - 1);
     let t0 = Instant::now();
-    let folded: Vec<BinaryElem128> = (0..half).map(|i| {
-        let a = BinaryElem128::from(poly[i]);
-        let b = BinaryElem128::from(poly[i + half]);
-        a + r * (a + b)
-    }).collect();
+    let folded: Vec<BinaryElem128> = (0..half)
+        .map(|i| {
+            let a = BinaryElem128::from(poly[i]);
+            let b = BinaryElem128::from(poly[i + half]);
+            a + r * (a + b)
+        })
+        .collect();
     let dt_fold_seq = t0.elapsed();
-    eprintln!("  Fold (seq): {:.2?}  ({:.2} ns/pair)", dt_fold_seq, dt_fold_seq.as_nanos() as f64 / half as f64);
+    eprintln!(
+        "  Fold (seq): {:.2?}  ({:.2} ns/pair)",
+        dt_fold_seq,
+        dt_fold_seq.as_nanos() as f64 / half as f64
+    );
 
     // === 4. First fold — parallel ===
     eprintln!("\n--- First fold par (2^{} pairs) ---", log_n - 1);
     let t0 = Instant::now();
     let _folded_par: Vec<BinaryElem128> = {
         use rayon::prelude::*;
-        (0..half).into_par_iter().map(|i| {
-            let a = BinaryElem128::from(poly[i]);
-            let b = BinaryElem128::from(poly[i + half]);
-            a + r * (a + b)
-        }).collect()
+        (0..half)
+            .into_par_iter()
+            .map(|i| {
+                let a = BinaryElem128::from(poly[i]);
+                let b = BinaryElem128::from(poly[i + half]);
+                a + r * (a + b)
+            })
+            .collect()
     };
     let dt_fold_par = t0.elapsed();
-    eprintln!("  Fold (par): {:.2?}  ({:.2} ns/pair)", dt_fold_par, dt_fold_par.as_nanos() as f64 / half as f64);
+    eprintln!(
+        "  Fold (par): {:.2?}  ({:.2} ns/pair)",
+        dt_fold_par,
+        dt_fold_par.as_nanos() as f64 / half as f64
+    );
 
     // === 5. Full partial_eval_mixed (7 folds) ===
     // partial_eval_mixed dispatches to fast path for BE32→BE128, so to get
@@ -107,17 +154,25 @@ fn main() {
 
     eprintln!("  Generic (forced fold-by-fold mono):");
     let t0 = Instant::now();
-    let result = bolt_rs::multilinear_poly::partial_eval_mixed_generic::<BinaryElem32, BinaryElem128>(&poly, &challenges);
+    let result = bolt_rs::multilinear_poly::partial_eval_mixed_generic::<BinaryElem32, BinaryElem128>(
+        &poly,
+        &challenges,
+    );
     let dt_full = t0.elapsed();
     eprintln!("    {:.2?}", dt_full);
 
     eprintln!("  Dispatched (uses fast tower path):");
     let t0 = Instant::now();
-    let result_dispatch = bolt_rs::multilinear_poly::partial_eval_mixed::<BinaryElem32, BinaryElem128>(&poly, &challenges);
+    let result_dispatch = bolt_rs::multilinear_poly::partial_eval_mixed::<
+        BinaryElem32,
+        BinaryElem128,
+    >(&poly, &challenges);
     let dt_full_dispatch = t0.elapsed();
-    eprintln!("    {:.2?}  (speedup: {:.2}x)",
+    eprintln!(
+        "    {:.2?}  (speedup: {:.2}x)",
         dt_full_dispatch,
-        dt_full.as_nanos() as f64 / dt_full_dispatch.as_nanos() as f64);
+        dt_full.as_nanos() as f64 / dt_full_dispatch.as_nanos() as f64
+    );
     assert_eq!(result.evals, result_dispatch.evals, "dispatch mismatch!");
 
     // === 5b. Fused-LUT partial_eval_mixed (7 folds) ===
@@ -148,15 +203,21 @@ fn main() {
 
     // === Summary ===
     eprintln!("\n=== Summary: Monolithic GF(2^128) ===");
-    eprintln!("  Embed nibble (2^30):  {:.2?}  (8 lookups/elem)", dt_nibble);
+    eprintln!(
+        "  Embed nibble (2^30):  {:.2?}  (8 lookups/elem)",
+        dt_nibble
+    );
     eprintln!("  Embed byte (2^30):    {:.2?}  (4 lookups/elem)", dt_byte);
     eprintln!("  Multiply (2^29):      {:.2?}", dt_mul);
     eprintln!("  First fold seq (2^29):{:.2?}", dt_fold_seq);
     eprintln!("  First fold par (2^29):{:.2?}", dt_fold_par);
     eprintln!("  Remaining 6 folds:    {:.2?}", dt_remaining);
     eprintln!("  Full partial_eval:    {:.2?}", dt_full);
-    eprintln!("  Full FUSED-LUT:       {:.2?}  (speedup: {:.2}x)",
-        dt_full_fused, dt_full.as_nanos() as f64 / dt_full_fused.as_nanos() as f64);
+    eprintln!(
+        "  Full FUSED-LUT:       {:.2?}  (speedup: {:.2}x)",
+        dt_full_fused,
+        dt_full.as_nanos() as f64 / dt_full_fused.as_nanos() as f64
+    );
 
     // === TOWER RLC APPROACH (no embedding, scalar tower mul) ===
     eprintln!("\n\n========== TOWER RLC (NO EMBEDDING) ==========");
@@ -191,13 +252,19 @@ fn main() {
     let t0 = Instant::now();
     let mono_results: Vec<BinaryElem128> = {
         use rayon::prelude::*;
-        tower_rlc_result.par_iter().map(|&t| tower_to_mono_lut(t)).collect()
+        tower_rlc_result
+            .par_iter()
+            .map(|&t| tower_to_mono_lut(t))
+            .collect()
     };
     let dt_iso_lut = t0.elapsed();
     eprintln!("  Iso (LUT):    {:.2?}", dt_iso_lut);
 
     // Verify correctness against mono baseline
-    assert_eq!(mono_results, result.evals, "Tower RLC + iso doesn't match mono partial_eval!");
+    assert_eq!(
+        mono_results, result.evals,
+        "Tower RLC + iso doesn't match mono partial_eval!"
+    );
     eprintln!("  ✅ Output matches mono baseline byte-for-byte");
 
     let total_tower_rlc = dt_tower_rlc + dt_iso_lut;
@@ -208,12 +275,21 @@ fn main() {
     eprintln!("  Tiled compute:        {:.2?}", dt_tower_rlc_tiled);
     eprintln!("  Tiled-LUT compute:    {:.2?}", dt_tower_rlc_tiled_lut);
     eprintln!("  Iso (byte LUT):       {:.2?}", dt_iso_lut);
-    eprintln!("  TOTAL untiled:        {:.2?}  speedup: {:.2}x",
-        total_tower_rlc, dt_full.as_nanos() as f64 / total_tower_rlc.as_nanos() as f64);
-    eprintln!("  TOTAL tiled:          {:.2?}  speedup: {:.2}x",
-        total_tower_rlc_tiled, dt_full.as_nanos() as f64 / total_tower_rlc_tiled.as_nanos() as f64);
-    eprintln!("  TOTAL tiled-LUT:      {:.2?}  speedup: {:.2}x",
-        total_tower_rlc_tiled_lut, dt_full.as_nanos() as f64 / total_tower_rlc_tiled_lut.as_nanos() as f64);
+    eprintln!(
+        "  TOTAL untiled:        {:.2?}  speedup: {:.2}x",
+        total_tower_rlc,
+        dt_full.as_nanos() as f64 / total_tower_rlc.as_nanos() as f64
+    );
+    eprintln!(
+        "  TOTAL tiled:          {:.2?}  speedup: {:.2}x",
+        total_tower_rlc_tiled,
+        dt_full.as_nanos() as f64 / total_tower_rlc_tiled.as_nanos() as f64
+    );
+    eprintln!(
+        "  TOTAL tiled-LUT:      {:.2?}  speedup: {:.2}x",
+        total_tower_rlc_tiled_lut,
+        dt_full.as_nanos() as f64 / total_tower_rlc_tiled_lut.as_nanos() as f64
+    );
     eprintln!("  vs mono partial_eval: {:.2?}", dt_full);
 
     // === Compact comparison for sizes used by various commitment schemes ===
@@ -223,7 +299,7 @@ fn main() {
     // We already loaded a 2^30 random T-typed poly (`poly`).
     // Run partial_eval at sizes used by Ligerito (k=7), Brakedown δ=0.02 (k=9), δ=0.07 (k=10).
     let configs = [
-        ("Ligerito 30 (k=7, 2^30 → 2^23)",       7),
+        ("Ligerito 30 (k=7, 2^30 → 2^23)", 7),
         ("Brakedown δ=0.02 (k=9,  2^30 → 2^21)", 9),
         ("Brakedown δ=0.07 (k=10, 2^30 → 2^20)", 10),
     ];
@@ -232,18 +308,25 @@ fn main() {
         let chal: Vec<BinaryElem128> = (0..k).map(|_| rng.random()).collect();
 
         let t0 = Instant::now();
-        let g = bolt_rs::multilinear_poly::partial_eval_mixed_generic::<BinaryElem32, BinaryElem128>(&poly, &chal);
+        let g = bolt_rs::multilinear_poly::partial_eval_mixed_generic::<BinaryElem32, BinaryElem128>(
+            &poly, &chal,
+        );
         let dt_g = t0.elapsed();
 
         let t0 = Instant::now();
-        let f = bolt_rs::multilinear_poly::partial_eval_mixed::<BinaryElem32, BinaryElem128>(&poly, &chal);
+        let f = bolt_rs::multilinear_poly::partial_eval_mixed::<BinaryElem32, BinaryElem128>(
+            &poly, &chal,
+        );
         let dt_f = t0.elapsed();
 
         assert_eq!(g.evals, f.evals, "dispatch vs generic mismatch at k={}", k);
 
         eprintln!("  [{}]", label);
         eprintln!("    generic:    {:.2?}", dt_g);
-        eprintln!("    dispatched: {:.2?}  ({:.2}x speedup)",
-            dt_f, dt_g.as_nanos() as f64 / dt_f.as_nanos() as f64);
+        eprintln!(
+            "    dispatched: {:.2?}  ({:.2}x speedup)",
+            dt_f,
+            dt_g.as_nanos() as f64 / dt_f.as_nanos() as f64
+        );
     }
 }

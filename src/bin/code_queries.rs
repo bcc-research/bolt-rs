@@ -73,34 +73,88 @@ fn fmt_bytes(b: usize) -> String {
     const MB: f64 = 1024.0 * 1024.0;
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
     let bf = b as f64;
-    if bf >= GB       { format!("{:.2} GB ({} bytes)", bf / GB, b) }
-    else if bf >= MB  { format!("{:.2} MB ({} bytes)", bf / MB, b) }
-    else if bf >= KB  { format!("{:.2} KB ({} bytes)", bf / KB, b) }
-    else              { format!("{} bytes", b) }
+    if bf >= GB {
+        format!("{:.2} GB ({} bytes)", bf / GB, b)
+    } else if bf >= MB {
+        format!("{:.2} MB ({} bytes)", bf / MB, b)
+    } else if bf >= KB {
+        format!("{:.2} KB ({} bytes)", bf / KB, b)
+    } else {
+        format!("{} bytes", b)
+    }
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { security: 100.0, ..Default::default() };
+    let mut a = Args {
+        security: 100.0,
+        ..Default::default()
+    };
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < argv.len() {
         let s = &argv[i];
-        let next = || argv.get(i + 1).unwrap_or_else(|| panic!("{} expects a value", s));
+        let next = || {
+            argv.get(i + 1)
+                .unwrap_or_else(|| panic!("{} expects a value", s))
+        };
         match s.as_str() {
-            "--rs-distance" => { a.rs_distance = Some(parse_f64(s, next())); i += 2; }
-            "--rs-rate"     => { a.rs_rate     = Some(parse_f64(s, next())); i += 2; }
-            "--general-distance" => { a.general_distance = Some(parse_f64(s, next())); i += 2; }
-            "--general-rate"     => { a.general_rate     = Some(parse_f64(s, next())); i += 2; }
-            "--ratio"     => { a.ratio      = Some(parse_f64(s, next())); i += 2; }
-            "--security"  => { a.security   = parse_f64(s, next()); i += 2; }
-            "--log-leaves"=> { a.log_leaves = Some(parse_usize(s, next())); i += 2; }
-            "--leaves"    => { a.leaves     = Some(parse_usize(s, next())); i += 2; }
-            "--queries"   => { a.queries    = Some(parse_usize(s, next())); i += 2; }
-            "--leaf-bytes"=> { a.leaf_bytes = Some(parse_usize(s, next())); i += 2; }
-            "--scheme"    => { a.scheme    = Some(next().to_string()); i += 2; }
-            "--log-poly"  => { a.log_poly  = Some(parse_usize(s, next())); i += 2; }
-            "--help" | "-h" => { print_usage(); std::process::exit(0); }
-            _ => { eprintln!("unknown arg: {}", s); print_usage(); std::process::exit(1); }
+            "--rs-distance" => {
+                a.rs_distance = Some(parse_f64(s, next()));
+                i += 2;
+            }
+            "--rs-rate" => {
+                a.rs_rate = Some(parse_f64(s, next()));
+                i += 2;
+            }
+            "--general-distance" => {
+                a.general_distance = Some(parse_f64(s, next()));
+                i += 2;
+            }
+            "--general-rate" => {
+                a.general_rate = Some(parse_f64(s, next()));
+                i += 2;
+            }
+            "--ratio" => {
+                a.ratio = Some(parse_f64(s, next()));
+                i += 2;
+            }
+            "--security" => {
+                a.security = parse_f64(s, next());
+                i += 2;
+            }
+            "--log-leaves" => {
+                a.log_leaves = Some(parse_usize(s, next()));
+                i += 2;
+            }
+            "--leaves" => {
+                a.leaves = Some(parse_usize(s, next()));
+                i += 2;
+            }
+            "--queries" => {
+                a.queries = Some(parse_usize(s, next()));
+                i += 2;
+            }
+            "--leaf-bytes" => {
+                a.leaf_bytes = Some(parse_usize(s, next()));
+                i += 2;
+            }
+            "--scheme" => {
+                a.scheme = Some(next().to_string());
+                i += 2;
+            }
+            "--log-poly" => {
+                a.log_poly = Some(parse_usize(s, next()));
+                i += 2;
+            }
+            "--help" | "-h" => {
+                print_usage();
+                std::process::exit(0);
+            }
+            _ => {
+                eprintln!("unknown arg: {}", s);
+                print_usage();
+                std::process::exit(1);
+            }
         }
     }
     a
@@ -127,7 +181,9 @@ fn print_usage() {
     eprintln!("Merkle batching simulation (optional):");
     eprintln!("  --log-leaves L     2^L leaves (or use --leaves N for an explicit count)");
     eprintln!("  --leaves N         Explicit leaf count (need not be a power of 2)");
-    eprintln!("  --queries Q        Override query count (default: computed from distance + security)");
+    eprintln!(
+        "  --queries Q        Override query count (default: computed from distance + security)"
+    );
     eprintln!("  --leaf-bytes B     Bytes per opened leaf (default: 32 — raw 32-byte hash)");
     eprintln!();
     eprintln!("Per-query formulas:");
@@ -154,27 +210,35 @@ fn queries_for_error(e: f64, lambda: f64) -> usize {
         return usize::MAX;
     }
     let bits_per_query = -e.log2();
-    if bits_per_query <= 0.0 { return usize::MAX; }
+    if bits_per_query <= 0.0 {
+        return usize::MAX;
+    }
     (lambda / bits_per_query).ceil() as usize
 }
 
 #[derive(Clone, Copy)]
-enum CodeKind { Rs, General }
+enum CodeKind {
+    Rs,
+    General,
+}
 
 impl CodeKind {
     fn label(self) -> &'static str {
-        match self { CodeKind::Rs => "Reed-Solomon", CodeKind::General => "General linear" }
+        match self {
+            CodeKind::Rs => "Reed-Solomon",
+            CodeKind::General => "General linear",
+        }
     }
     fn formula_label(self) -> &'static str {
         match self {
-            CodeKind::Rs      => "RS proximity gap (≈ ρ)",
+            CodeKind::Rs => "RS proximity gap (≈ ρ)",
             CodeKind::General => "Ligero / Brakedown (1 − δ/3)",
         }
     }
     /// Per-query soundness error for the canonical formula of this code kind.
     fn per_query_error(self, delta: f64) -> f64 {
         match self {
-            CodeKind::Rs      => 1.0 - delta,        // ρ
+            CodeKind::Rs => 1.0 - delta, // ρ
             CodeKind::General => 1.0 - delta / 3.0,
         }
     }
@@ -182,10 +246,15 @@ impl CodeKind {
 
 /// (delta, kind) pair describing one code.
 #[derive(Clone, Copy)]
-struct Code { delta: f64, kind: CodeKind }
+struct Code {
+    delta: f64,
+    kind: CodeKind,
+}
 
 impl Code {
-    fn rate(&self) -> f64 { 1.0 - self.delta }
+    fn rate(&self) -> f64 {
+        1.0 - self.delta
+    }
     fn queries(&self, lambda: f64) -> usize {
         queries_for_error(self.kind.per_query_error(self.delta), lambda)
     }
@@ -200,7 +269,10 @@ fn print_single_code(c: Code, lambda: f64) {
     println!("  rate ρ              : {:.4}", c.rate());
     println!("  security target     : {} bits", lambda);
     println!();
-    println!("  {:<32}  {:>14}  {:>10}", "Formula", "per-query err", "queries");
+    println!(
+        "  {:<32}  {:>14}  {:>10}",
+        "Formula", "per-query err", "queries"
+    );
     println!("  {}", "-".repeat(62));
     println!("  {:<32}  {:>14.6}  {:>10}", c.kind.formula_label(), e, q);
 }
@@ -217,33 +289,54 @@ fn print_single_code(c: Code, lambda: f64) {
 /// §7.3 line "λ · [1/−log(1−γ/3) + 1/−log(1−1/4)] queries to the rows of the
 /// input matrix" for rate-1/2 Reed-Solomon (δ = 1/2 ⟹ δ/2 = 1/4).
 fn print_piecewise(rs: Code, gen: Code, ratio: f64, lambda: f64) {
-    assert!(matches!(rs.kind,  CodeKind::Rs));
+    assert!(matches!(rs.kind, CodeKind::Rs));
     assert!(matches!(gen.kind, CodeKind::General));
 
     // General part: Ligero/Brakedown at γ' = γ/3.
     let miss_gen = 1.0 - gen.delta / 3.0;
     // RS part: unique decoding at δ' = δ/2 (Bolt §7.3).
-    let miss_rs  = 1.0 - rs.delta / 2.0;
+    let miss_rs = 1.0 - rs.delta / 2.0;
 
     let q_gen = queries_for_error(miss_gen, lambda);
-    let q_rs  = queries_for_error(miss_rs,  lambda);
+    let q_rs = queries_for_error(miss_rs, lambda);
     let total = q_gen.saturating_add(q_rs);
 
     println!();
     println!("=== Piecewise analysis (Bolt §7.3) ===");
-    println!("  General part  : δ = {:.4}, ρ = {:.4}", gen.delta, gen.rate());
-    println!("  RS part       : δ = {:.4}, ρ = {:.4}", rs.delta,  rs.rate());
-    println!("  length ratio  : {:.4}  (= len(RS) / len(general), informational)", ratio);
+    println!(
+        "  General part  : δ = {:.4}, ρ = {:.4}",
+        gen.delta,
+        gen.rate()
+    );
+    println!(
+        "  RS part       : δ = {:.4}, ρ = {:.4}",
+        rs.delta,
+        rs.rate()
+    );
+    println!(
+        "  length ratio  : {:.4}  (= len(RS) / len(general), informational)",
+        ratio
+    );
     println!("  security      : {} bits", lambda);
     println!();
-    println!("  {:<14}  {:<32}  {:>14}  {:>10}", "Query pool", "Per-query miss formula", "per-query err", "queries");
+    println!(
+        "  {:<14}  {:<32}  {:>14}  {:>10}",
+        "Query pool", "Per-query miss formula", "per-query err", "queries"
+    );
     println!("  {}", "-".repeat(78));
-    println!("  {:<14}  {:<32}  {:>14.6}  {:>10}",
-        "general rows", "1 − γ/3  (Ligero / Brakedown)", miss_gen, q_gen);
-    println!("  {:<14}  {:<32}  {:>14.6}  {:>10}",
-        "RS rows",      "1 − δ/2  (RS unique decoding)", miss_rs,  q_rs);
+    println!(
+        "  {:<14}  {:<32}  {:>14.6}  {:>10}",
+        "general rows", "1 − γ/3  (Ligero / Brakedown)", miss_gen, q_gen
+    );
+    println!(
+        "  {:<14}  {:<32}  {:>14.6}  {:>10}",
+        "RS rows", "1 − δ/2  (RS unique decoding)", miss_rs, q_rs
+    );
     println!();
-    println!("  Total query budget           : {}  (= q_gen + q_rs, independent pools)", total);
+    println!(
+        "  Total query budget           : {}  (= q_gen + q_rs, independent pools)",
+        total
+    );
     println!();
     println!("  Computation steps:");
     println!("    miss_gen  = 1 − γ/3");
@@ -251,11 +344,19 @@ fn print_piecewise(rs: Code, gen: Code, ratio: f64, lambda: f64) {
     println!("    miss_rs   = 1 − δ/2");
     println!("              = 1 − {:.4}/2  =  {:.6}", rs.delta, miss_rs);
     println!("    q_gen     = ⌈λ / −log₂(miss_gen)⌉");
-    println!("              = ⌈{} / {:.6}⌉  =  {}",
-        lambda, -miss_gen.log2(), q_gen);
+    println!(
+        "              = ⌈{} / {:.6}⌉  =  {}",
+        lambda,
+        -miss_gen.log2(),
+        q_gen
+    );
     println!("    q_rs      = ⌈λ / −log₂(miss_rs)⌉");
-    println!("              = ⌈{} / {:.6}⌉  =  {}",
-        lambda, -miss_rs.log2(), q_rs);
+    println!(
+        "              = ⌈{} / {:.6}⌉  =  {}",
+        lambda,
+        -miss_rs.log2(),
+        q_rs
+    );
     println!("    total     = q_gen + q_rs");
     println!("              = {} + {}  =  {}", q_gen, q_rs, total);
     println!();
@@ -272,7 +373,11 @@ fn simulate_batched_sibling_count(n: usize, sorted_queries: &[usize]) -> (usize,
     let mut queries: Vec<usize> = sorted_queries.iter().map(|q| q - 1).collect();
     let mut qlen = queries.len();
 
-    let depth = if n <= 1 { 0 } else { (n as f64).log2().ceil() as usize };
+    let depth = if n <= 1 {
+        0
+    } else {
+        (n as f64).log2().ceil() as usize
+    };
 
     let mut sibling_count = 0usize;
 
@@ -309,7 +414,11 @@ fn simulate_batched_sibling_count(n: usize, sorted_queries: &[usize]) -> (usize,
 fn measure_merkle_batching(n: usize, q: usize, leaf_bytes: usize, seed: u64) {
     println!();
     println!("=== Merkle batching (simulated) ===");
-    println!("  leaves              : {}  (≈ 2^{:.2})", n, (n as f64).log2());
+    println!(
+        "  leaves              : {}  (≈ 2^{:.2})",
+        n,
+        (n as f64).log2()
+    );
     println!("  leaf bytes          : {}", leaf_bytes);
     println!("  query count         : {}", q);
 
@@ -338,7 +447,9 @@ fn measure_merkle_batching(n: usize, q: usize, leaf_bytes: usize, seed: u64) {
     let saved = naive_nodes.saturating_sub(sibling_nodes);
     let savings_pct = if naive_nodes > 0 {
         100.0 * saved as f64 / naive_nodes as f64
-    } else { 0.0 };
+    } else {
+        0.0
+    };
 
     let opened_leaf_bytes = q * leaf_bytes;
     let total_proof_bytes = sibling_bytes + opened_leaf_bytes;
@@ -347,27 +458,52 @@ fn measure_merkle_batching(n: usize, q: usize, leaf_bytes: usize, seed: u64) {
     println!("  simulate time       : {:.2?}", t_sim);
     println!();
     println!("  {:<32}  {}", "naive sibling nodes (q×depth)", naive_nodes);
-    println!("  {:<32}  {}", "batched sibling nodes",         sibling_nodes);
-    println!("  {:<32}  {}  ({:.2}% fewer nodes)",
-        "nodes saved by batching", saved, savings_pct);
+    println!("  {:<32}  {}", "batched sibling nodes", sibling_nodes);
+    println!(
+        "  {:<32}  {}  ({:.2}% fewer nodes)",
+        "nodes saved by batching", saved, savings_pct
+    );
     println!();
-    println!("  {:<32}  {}", "sibling bytes (32 × nodes)",  fmt_bytes(sibling_bytes));
-    println!("  {:<32}  {}", "opened leaf bytes (q × leaf)", fmt_bytes(opened_leaf_bytes));
-    println!("  {:<32}  {}", "TOTAL proof size",            fmt_bytes(total_proof_bytes));
+    println!(
+        "  {:<32}  {}",
+        "sibling bytes (32 × nodes)",
+        fmt_bytes(sibling_bytes)
+    );
+    println!(
+        "  {:<32}  {}",
+        "opened leaf bytes (q × leaf)",
+        fmt_bytes(opened_leaf_bytes)
+    );
+    println!(
+        "  {:<32}  {}",
+        "TOTAL proof size",
+        fmt_bytes(total_proof_bytes)
+    );
     println!();
-    println!("  Per-query average: naive siblings {:.2}, batched siblings {:.2}",
+    println!(
+        "  Per-query average: naive siblings {:.2}, batched siblings {:.2}",
         naive_nodes as f64 / q as f64,
-        sibling_nodes as f64 / q as f64);
-    println!("  Per-query total bytes: {:.1}",
-        total_proof_bytes as f64 / q as f64);
+        sibling_nodes as f64 / q as f64
+    );
+    println!(
+        "  Per-query total bytes: {:.1}",
+        total_proof_bytes as f64 / q as f64
+    );
     println!();
     println!("  Computation steps:");
     println!("    sibling_bytes     = batched_nodes × 32");
-    println!("                      = {} × 32  =  {}",
-        sibling_nodes, fmt_bytes(sibling_bytes));
+    println!(
+        "                      = {} × 32  =  {}",
+        sibling_nodes,
+        fmt_bytes(sibling_bytes)
+    );
     println!("    opened_leaf_bytes = q × leaf_bytes");
-    println!("                      = {} × {}  =  {}",
-        q, leaf_bytes, fmt_bytes(opened_leaf_bytes));
+    println!(
+        "                      = {} × {}  =  {}",
+        q,
+        leaf_bytes,
+        fmt_bytes(opened_leaf_bytes)
+    );
     println!("    TOTAL             = sibling_bytes + opened_leaf_bytes");
     println!("                      =  {}", fmt_bytes(total_proof_bytes));
 }
@@ -378,9 +514,12 @@ fn resolve_delta(distance: Option<f64>, rate: Option<f64>, flag_pair: &str) -> O
     match (distance, rate) {
         (Some(d), None) => Some(d),
         (None, Some(r)) => Some(1.0 - r),
-        (None, None)    => None,
+        (None, None) => None,
         (Some(_), Some(_)) => {
-            eprintln!("error: {} — supply only one of distance / rate, not both", flag_pair);
+            eprintln!(
+                "error: {} — supply only one of distance / rate, not both",
+                flag_pair
+            );
             std::process::exit(1);
         }
     }
@@ -413,7 +552,7 @@ fn validate_delta(delta: f64, flag: &str) {
 
 fn proof_size_bolt(log_poly: usize, security: f64) {
     let log_m = log_poly - 7; // msg cols
-    let log_n = 7usize;       // 128 rows
+    let log_n = 7usize; // 128 rows
     let n_rows = 1usize << log_n;
     let msg_len = 1usize << log_m;
     let compression = 8;
@@ -433,27 +572,52 @@ fn proof_size_bolt(log_poly: usize, security: f64) {
     let q = q_gen + q_rs;
 
     println!();
-    println!("=== Bolt proof size (2^{}, δ_gen={}, RS rate 1/{}) ===", log_poly, delta_gen, inv_rate);
-    println!("  Matrix: {} rows × {} cols (2^{:.1})", n_rows, total_cols, (total_cols as f64).log2());
-    println!("  msg_len=2^{}, constraints=2^{}, RS block=2^{:.1}",
-        log_m, (num_constraints as f64).log2() as usize, (rs_block as f64).log2());
-    println!("  q_gen={} (1−δ/3={:.6}), q_rs={} (1−δ/2={:.6}), total q={}",
-        q_gen, miss_gen, q_rs, miss_rs, q);
+    println!(
+        "=== Bolt proof size (2^{}, δ_gen={}, RS rate 1/{}) ===",
+        log_poly, delta_gen, inv_rate
+    );
+    println!(
+        "  Matrix: {} rows × {} cols (2^{:.1})",
+        n_rows,
+        total_cols,
+        (total_cols as f64).log2()
+    );
+    println!(
+        "  msg_len=2^{}, constraints=2^{}, RS block=2^{:.1}",
+        log_m,
+        (num_constraints as f64).log2() as usize,
+        (rs_block as f64).log2()
+    );
+    println!(
+        "  q_gen={} (1−δ/3={:.6}), q_rs={} (1−δ/2={:.6}), total q={}",
+        q_gen, miss_gen, q_rs, miss_rs, q
+    );
     println!("  leaf = {} rows × {}B = {}B", n_rows, elem_t, leaf_bytes);
     println!();
 
     let opened = q * leaf_bytes;
-    let (sibling_nodes, _) = simulate_batched_sibling_count(
-        total_cols, &random_queries(total_cols, q, 0xC0FFEE));
+    let (sibling_nodes, _) =
+        simulate_batched_sibling_count(total_cols, &random_queries(total_cols, q, 0xC0FFEE));
     let merkle = sibling_nodes * 32;
 
-    println!("  {:<32}  {}", "Opened columns (q × leaf)", fmt_bytes(opened));
+    println!(
+        "  {:<32}  {}",
+        "Opened columns (q × leaf)",
+        fmt_bytes(opened)
+    );
     println!("  {:<32}  {}", "Merkle proof (batched)", fmt_bytes(merkle));
     let total = opened + merkle;
     println!("  {:<32}  {}", "TOTAL", fmt_bytes(total));
 }
 
-fn proof_size_brakedown(log_poly: usize, security: f64, delta: f64, log_n: usize, log_m: usize, rate: f64) {
+fn proof_size_brakedown(
+    log_poly: usize,
+    security: f64,
+    delta: f64,
+    log_n: usize,
+    log_m: usize,
+    rate: f64,
+) {
     let n_rows = 1usize << log_n;
     let msg_len = 1usize << log_m;
     let cw_len = (msg_len as f64 / rate).round() as usize;
@@ -464,22 +628,38 @@ fn proof_size_brakedown(log_poly: usize, security: f64, delta: f64, log_n: usize
     let q = queries_for_error(miss, security);
 
     println!();
-    println!("=== Brakedown proof size (2^{}, δ={}, rate={:.3}) ===", log_poly, delta, rate);
-    println!("  Matrix: {} rows × {} cols (2^{:.1})", n_rows, cw_len, (cw_len as f64).log2());
+    println!(
+        "=== Brakedown proof size (2^{}, δ={}, rate={:.3}) ===",
+        log_poly, delta, rate
+    );
+    println!(
+        "  Matrix: {} rows × {} cols (2^{:.1})",
+        n_rows,
+        cw_len,
+        (cw_len as f64).log2()
+    );
     println!("  msg_len=2^{}, cw_len={}", log_m, cw_len);
     println!("  q={} (1−δ/3={:.6})", q, miss);
     println!("  leaf = {} rows × {}B = {}B", n_rows, elem_t, leaf_bytes);
     println!();
 
     let opened = q * leaf_bytes;
-    let (sibling_nodes, _) = simulate_batched_sibling_count(
-        cw_len, &random_queries(cw_len, q, 0xC0FFEE));
+    let (sibling_nodes, _) =
+        simulate_batched_sibling_count(cw_len, &random_queries(cw_len, q, 0xC0FFEE));
     let merkle = sibling_nodes * 32;
     let lc = msg_len * 16; // LC over 128-bit
 
-    println!("  {:<32}  {}", "Opened columns (q × leaf)", fmt_bytes(opened));
+    println!(
+        "  {:<32}  {}",
+        "Opened columns (q × leaf)",
+        fmt_bytes(opened)
+    );
     println!("  {:<32}  {}", "Merkle proof (batched)", fmt_bytes(merkle));
-    println!("  {:<32}  {}", "Linear combination (msg×128b)", fmt_bytes(lc));
+    println!(
+        "  {:<32}  {}",
+        "Linear combination (msg×128b)",
+        fmt_bytes(lc)
+    );
     let total = opened + merkle + lc;
     println!("  {:<32}  {}", "TOTAL", fmt_bytes(total));
 }
@@ -494,23 +674,28 @@ fn proof_size_ligerito(log_poly: usize, security: f64) {
     }
     let config = match log_poly {
         20 => LigeritoConfig {
-            initial_dims: (1 << 14, 1 << 6), dims: vec![(1 << 10, 1 << 4)],
+            initial_dims: (1 << 14, 1 << 6),
+            dims: vec![(1 << 10, 1 << 4)],
             ks: vec![4],
         },
         23 => LigeritoConfig {
-            initial_dims: (1 << 19, 1 << 4), dims: vec![(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+            initial_dims: (1 << 19, 1 << 4),
+            dims: vec![(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
             ks: vec![4, 4],
         },
         24 => LigeritoConfig {
-            initial_dims: (1 << 18, 1 << 6), dims: vec![(1 << 14, 1 << 4), (1 << 10, 1 << 4)],
+            initial_dims: (1 << 18, 1 << 6),
+            dims: vec![(1 << 14, 1 << 4), (1 << 10, 1 << 4)],
             ks: vec![4, 4],
         },
         25 => LigeritoConfig {
-            initial_dims: (1 << 20, 1 << 5), dims: vec![(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
+            initial_dims: (1 << 20, 1 << 5),
+            dims: vec![(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
             ks: vec![4, 4],
         },
         30 => LigeritoConfig {
-            initial_dims: (1 << 23, 1 << 7), dims: vec![(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+            initial_dims: (1 << 23, 1 << 7),
+            dims: vec![(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
             ks: vec![4, 4, 4],
         },
         _ => {
@@ -529,7 +714,10 @@ fn proof_size_ligerito(log_poly: usize, security: f64) {
     let q = queries_for_error(miss_rs, security);
 
     println!();
-    println!("=== Ligerito proof size (2^{}, T=32, U=128, rate 1/{}) ===", log_poly, inv_rate);
+    println!(
+        "=== Ligerito proof size (2^{}, T=32, U=128, rate 1/{}) ===",
+        log_poly, inv_rate
+    );
     println!("  q={} (unique decoding, 1−δ/2={:.6})", q, miss_rs);
     println!();
 
@@ -545,9 +733,16 @@ fn proof_size_ligerito(log_poly: usize, security: f64) {
     let merkle_0 = sib_0 * hash_size;
 
     println!("  Level 0 (initial, T=32-bit):");
-    println!("    2^{} leaves, {} cols × {}B = {}B/row", init_log, init_rows, elem_t, init_leaf);
+    println!(
+        "    2^{} leaves, {} cols × {}B = {}B/row",
+        init_log, init_rows, elem_t, init_leaf
+    );
     println!("    {:<30}  {}", "Opened rows", fmt_bytes(opened_0));
-    println!("    {:<30}  {}", "Merkle proof (batched)", fmt_bytes(merkle_0));
+    println!(
+        "    {:<30}  {}",
+        "Merkle proof (batched)",
+        fmt_bytes(merkle_0)
+    );
 
     let mut total_opened = opened_0;
     let mut total_merkle = merkle_0;
@@ -565,10 +760,25 @@ fn proof_size_ligerito(log_poly: usize, security: f64) {
         let merkle_i = sib_i * hash_size;
 
         let label = if i == n_levels - 1 { "final" } else { "" };
-        println!("  Level {} (U=128-bit{}):", i + 1, if label.is_empty() { String::new() } else { format!(", {}", label) });
-        println!("    2^{} leaves, {} cols × {}B = {}B/row", log_i, rows_i, elem_u, leaf_i);
+        println!(
+            "  Level {} (U=128-bit{}):",
+            i + 1,
+            if label.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", label)
+            }
+        );
+        println!(
+            "    2^{} leaves, {} cols × {}B = {}B/row",
+            log_i, rows_i, elem_u, leaf_i
+        );
         println!("    {:<30}  {}", "Opened rows", fmt_bytes(opened_i));
-        println!("    {:<30}  {}", "Merkle proof (batched)", fmt_bytes(merkle_i));
+        println!(
+            "    {:<30}  {}",
+            "Merkle proof (batched)",
+            fmt_bytes(merkle_i)
+        );
 
         total_opened += opened_i;
         total_merkle += merkle_i;
@@ -584,25 +794,51 @@ fn proof_size_ligerito(log_poly: usize, security: f64) {
     // for introduce_new. Actually just compute: ks[0] folds + for each non-final
     // step: introduce_new (1) + ks[i+1] folds. Total transcript entries =
     // ks[0] + sum_{i>0}(1 + ks[i]).
-    let transcript_entries = config.ks[0]
-        + config.ks[1..].iter().map(|&k| 1 + k).sum::<usize>();
+    let transcript_entries = config.ks[0] + config.ks[1..].iter().map(|&k| 1 + k).sum::<usize>();
     let transcript_bytes = transcript_entries * 3 * elem_u;
 
     let roots = (1 + n_levels) * hash_size;
 
     println!("  Other:");
-    println!("    {:<30}  {} (2^{} × {}B)", "yr", fmt_bytes(yr_bytes),
-        (yr_len as f64).log2() as usize, elem_u);
-    println!("    {:<30}  {} ({} entries × 3 × {}B)", "Sumcheck transcript",
-        fmt_bytes(transcript_bytes), transcript_entries, elem_u);
-    println!("    {:<30}  {} ({} × {}B)", "Merkle roots",
-        fmt_bytes(roots), 1 + n_levels, hash_size);
+    println!(
+        "    {:<30}  {} (2^{} × {}B)",
+        "yr",
+        fmt_bytes(yr_bytes),
+        (yr_len as f64).log2() as usize,
+        elem_u
+    );
+    println!(
+        "    {:<30}  {} ({} entries × 3 × {}B)",
+        "Sumcheck transcript",
+        fmt_bytes(transcript_bytes),
+        transcript_entries,
+        elem_u
+    );
+    println!(
+        "    {:<30}  {} ({} × {}B)",
+        "Merkle roots",
+        fmt_bytes(roots),
+        1 + n_levels,
+        hash_size
+    );
 
     let total = total_opened + total_merkle + yr_bytes + transcript_bytes + roots;
     println!();
-    println!("  {:<32}  {}", "Opened rows (all levels)", fmt_bytes(total_opened));
-    println!("  {:<32}  {}", "Merkle proofs (all levels)", fmt_bytes(total_merkle));
-    println!("  {:<32}  {}", "yr + transcript + roots", fmt_bytes(yr_bytes + transcript_bytes + roots));
+    println!(
+        "  {:<32}  {}",
+        "Opened rows (all levels)",
+        fmt_bytes(total_opened)
+    );
+    println!(
+        "  {:<32}  {}",
+        "Merkle proofs (all levels)",
+        fmt_bytes(total_merkle)
+    );
+    println!(
+        "  {:<32}  {}",
+        "yr + transcript + roots",
+        fmt_bytes(yr_bytes + transcript_bytes + roots)
+    );
     println!("  {:<32}  {}", "TOTAL", fmt_bytes(total));
 }
 
@@ -641,28 +877,48 @@ fn main() {
         return;
     }
 
-    let rs_delta  = resolve_delta(args.rs_distance, args.rs_rate, "--rs-distance / --rs-rate");
-    let gen_delta = resolve_delta(args.general_distance, args.general_rate, "--general-distance / --general-rate");
+    let rs_delta = resolve_delta(args.rs_distance, args.rs_rate, "--rs-distance / --rs-rate");
+    let gen_delta = resolve_delta(
+        args.general_distance,
+        args.general_rate,
+        "--general-distance / --general-rate",
+    );
 
-    if let Some(d) = rs_delta  { validate_delta(d, "--rs-*"); }
-    if let Some(d) = gen_delta { validate_delta(d, "--general-*"); }
+    if let Some(d) = rs_delta {
+        validate_delta(d, "--rs-*");
+    }
+    if let Some(d) = gen_delta {
+        validate_delta(d, "--general-*");
+    }
 
     // Dispatch: standalone RS | standalone general | piecewise.
     let mut piecewise_budget: Option<usize> = None;
     let reference_code: Code = match (rs_delta, gen_delta) {
         (Some(d), None) => {
-            let c = Code { delta: d, kind: CodeKind::Rs };
+            let c = Code {
+                delta: d,
+                kind: CodeKind::Rs,
+            };
             print_single_code(c, args.security);
             c
         }
         (None, Some(d)) => {
-            let c = Code { delta: d, kind: CodeKind::General };
+            let c = Code {
+                delta: d,
+                kind: CodeKind::General,
+            };
             print_single_code(c, args.security);
             c
         }
         (Some(rs_d), Some(gen_d)) => {
-            let rs  = Code { delta: rs_d,  kind: CodeKind::Rs };
-            let gen = Code { delta: gen_d, kind: CodeKind::General };
+            let rs = Code {
+                delta: rs_d,
+                kind: CodeKind::Rs,
+            };
+            let gen = Code {
+                delta: gen_d,
+                kind: CodeKind::General,
+            };
             let ratio = args.ratio.unwrap_or(0.25);
             if ratio <= 0.0 || !ratio.is_finite() {
                 eprintln!("error: --ratio must be a positive finite float");
@@ -671,26 +927,30 @@ fn main() {
             print_piecewise(rs, gen, ratio, args.security);
             // Reference for merkle query count: Bolt §7.3 additive budget.
             let miss_gen = 1.0 - gen.delta / 3.0;
-            let miss_rs  = 1.0 - rs.delta / 2.0;
+            let miss_rs = 1.0 - rs.delta / 2.0;
             let q_gen = queries_for_error(miss_gen, args.security);
-            let q_rs  = queries_for_error(miss_rs,  args.security);
+            let q_rs = queries_for_error(miss_rs, args.security);
             let q = q_gen.saturating_add(q_rs);
             // Wrap in a synthetic Code purely so the merkle path can call
             // `.queries()`; delta/kind are ignored because we pass `q` via
             // --queries or via the closure below.
             piecewise_budget = Some(q);
-            Code { delta: gen_d, kind: CodeKind::General }
+            Code {
+                delta: gen_d,
+                kind: CodeKind::General,
+            }
         }
         (None, None) => {
-            eprintln!("error: supply at least one of --rs-* or --general-* (or both for piecewise)");
+            eprintln!(
+                "error: supply at least one of --rs-* or --general-* (or both for piecewise)"
+            );
             print_usage();
             std::process::exit(1);
         }
     };
 
     // Merkle batching simulation — only runs if a leaf count was specified.
-    let n_leaves: Option<usize> = args.leaves
-        .or_else(|| args.log_leaves.map(|l| 1usize << l));
+    let n_leaves: Option<usize> = args.leaves.or_else(|| args.log_leaves.map(|l| 1usize << l));
     if let Some(n) = n_leaves {
         let q = args.queries.unwrap_or_else(|| {
             piecewise_budget.unwrap_or_else(|| reference_code.queries(args.security))
@@ -698,5 +958,4 @@ fn main() {
         let leaf_bytes = args.leaf_bytes.unwrap_or(32);
         measure_merkle_batching(n, q, leaf_bytes, 0xC0FFEE);
     }
-
 }

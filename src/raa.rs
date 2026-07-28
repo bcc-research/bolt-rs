@@ -125,11 +125,7 @@ pub fn raa_permute_columns_inplace<T: BinaryElem + Send + Sync>(
             if src == start {
                 // Close the cycle: copy temp → col[j].
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        temp_col.as_ptr(),
-                        ptr.add(j * nrows),
-                        nrows,
-                    );
+                    std::ptr::copy_nonoverlapping(temp_col.as_ptr(), ptr.add(j * nrows), nrows);
                 }
                 break;
             }
@@ -151,9 +147,7 @@ pub fn raa_permute_columns_inplace<T: BinaryElem + Send + Sync>(
 /// Sequential scan: each column XORs with its predecessor. With nrows=128
 /// (512B columns contiguous in memory), a single thread already saturates
 /// DRAM bandwidth. The inner row loop auto-vectorizes to AVX2.
-pub fn raa_prefix_xor<T: BinaryElem + Send + Sync>(
-    mat: &mut ColMajorMatrix<T>,
-) {
+pub fn raa_prefix_xor<T: BinaryElem + Send + Sync>(mat: &mut ColMajorMatrix<T>) {
     let nrows = mat.num_rows();
     let ncols = mat.num_cols();
 
@@ -293,8 +287,8 @@ pub fn random_permutation<R: rand::Rng>(n: usize, rng: &mut R) -> Vec<usize> {
 mod tests {
     use super::*;
     use crate::binary_fields::BinaryElem32;
-    use rand::{RngExt, SeedableRng};
     use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
 
     #[test]
     fn test_raa_repeat() {
@@ -316,8 +310,13 @@ mod tests {
             let orig = mat.column(i).to_vec();
             for rep in 0..(q - 1) {
                 let dst_col = msg_len + i * (q - 1) + rep;
-                assert_eq!(mat.column(dst_col), orig.as_slice(),
-                    "repeat mismatch at msg_col={}, rep={}", i, rep);
+                assert_eq!(
+                    mat.column(dst_col),
+                    orig.as_slice(),
+                    "repeat mismatch at msg_col={}, rep={}",
+                    i,
+                    rep
+                );
             }
         }
     }
@@ -361,8 +360,12 @@ mod tests {
         raa_permute_columns(&mut result, &mat, &perm);
 
         for j in 0..ncols {
-            assert_eq!(result.column(j), mat.column(perm[j]),
-                "permute mismatch at col {}", j);
+            assert_eq!(
+                result.column(j),
+                mat.column(perm[j]),
+                "permute mismatch at col {}",
+                j
+            );
         }
     }
 
@@ -391,10 +394,18 @@ mod tests {
 
         let mat1 = encode_with_seed(seed);
         let mat2 = encode_with_seed(seed);
-        assert_eq!(mat1.as_slice(), mat2.as_slice(), "Same seed must produce same encoding");
+        assert_eq!(
+            mat1.as_slice(),
+            mat2.as_slice(),
+            "Same seed must produce same encoding"
+        );
 
         let mat3 = encode_with_seed(seed + 1);
-        assert_ne!(mat1.as_slice(), mat3.as_slice(), "Different seed must produce different encoding");
+        assert_ne!(
+            mat1.as_slice(),
+            mat3.as_slice(),
+            "Different seed must produce different encoding"
+        );
     }
 
     /// Pin RAA encode output for a specific seed to catch regressions.
@@ -440,7 +451,11 @@ mod tests {
         let mut temp2 = ColMajorMatrix::<BinaryElem32>::zeros(nrows, ncols);
         raa_encode(&mut mat2, &mut temp2, msg_len, q, &pi1b, &pi2b);
 
-        assert_eq!(mat.as_slice(), mat2.as_slice(), "Deterministic RAA encoding mismatch");
+        assert_eq!(
+            mat.as_slice(),
+            mat2.as_slice(),
+            "Deterministic RAA encoding mismatch"
+        );
     }
 
     /// Verify Metal RAA encode matches CPU RAA encode.
@@ -455,7 +470,9 @@ mod tests {
         let mut rng = StdRng::seed_from_u64(7777);
         let mut mat_ref = ColMajorMatrix::<BinaryElem32>::zeros(nrows, ncols);
         for col in 0..msg_len {
-            for v in mat_ref.column_mut(col).iter_mut() { *v = rng.random(); }
+            for v in mat_ref.column_mut(col).iter_mut() {
+                *v = rng.random();
+            }
         }
         let pi1 = random_permutation(ncols, &mut rng);
         let pi2 = random_permutation(ncols, &mut rng);
@@ -471,7 +488,10 @@ mod tests {
         let pi2_u32: Vec<u32> = pi2.iter().map(|&x| x as u32).collect();
         ctx.raa_encode(&mut mat_metal, msg_len, q, &pi1_u32, &pi2_u32);
 
-        assert_eq!(mat_cpu.as_slice(), mat_metal.as_slice(),
-            "Metal RAA output differs from CPU");
+        assert_eq!(
+            mat_cpu.as_slice(),
+            mat_metal.as_slice(),
+            "Metal RAA output differs from CPU"
+        );
     }
 }

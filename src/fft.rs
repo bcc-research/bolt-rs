@@ -106,23 +106,29 @@ fn fft_mul<T: BinaryElem>(v: &mut [T], lambda: T) {
 /// Processes 4 elements per iteration using batched CLMUL.
 #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
 #[inline]
-fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::binary_fields::BinaryElem32) {
-    use std::arch::x86_64::*;
+fn fft_mul_bf32(
+    v: &mut [crate::binary_fields::BinaryElem32],
+    lambda: crate::binary_fields::BinaryElem32,
+) {
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::x86_64::*;
 
     let half = v.len() / 2;
     let ptr = v.as_mut_ptr() as *mut u32;
 
     unsafe {
-        let lam = lambda.0.0;
+        let lam = lambda.0 .0;
         let lam_vec = _mm_set_epi64x(lam as i64, lam as i64);
         let zero = _mm_setzero_si128();
 
         // Helper: process 4 elements, return products
         #[inline(always)]
         unsafe fn batch4(
-            ptr: *mut u32, half: usize, i: usize,
-            lam_vec: __m128i, zero: __m128i,
+            ptr: *mut u32,
+            half: usize,
+            i: usize,
+            lam_vec: __m128i,
+            zero: __m128i,
         ) -> (__m128i, *mut u32, __m128i) {
             let w_ptr = ptr.add(half + i);
             let w_raw = _mm_loadu_si128(w_ptr as *const __m128i);
@@ -136,7 +142,12 @@ fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::bin
             let a1 = _mm_extract_epi64(p1, 0) as u64;
             let a2 = _mm_extract_epi64(p2, 0) as u64;
             let a3 = _mm_extract_epi64(p3, 0) as u64;
-            let hi = _mm_set_epi32((a3>>32) as i32,(a2>>32) as i32,(a1>>32) as i32,(a0>>32) as i32);
+            let hi = _mm_set_epi32(
+                (a3 >> 32) as i32,
+                (a2 >> 32) as i32,
+                (a1 >> 32) as i32,
+                (a0 >> 32) as i32,
+            );
             let lo = _mm_set_epi32(a3 as i32, a2 as i32, a1 as i32, a0 as i32);
             (simd_mod_irreducible_32_x4(hi, lo), w_ptr, w_raw)
         }
@@ -183,9 +194,10 @@ fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::bin
                 0x00,
             );
             let val = _mm_extract_epi64(prod, 0) as u64;
-            let reduced = crate::binary_fields::mod_irreducible_32(
-                crate::binary_fields::BinaryPoly64(val)
-            ).0.0;
+            let reduced =
+                crate::binary_fields::mod_irreducible_32(crate::binary_fields::BinaryPoly64(val))
+                    .0
+                     .0;
             let vi = *ptr.add(i) ^ reduced;
             *ptr.add(i) = vi;
             *ptr.add(half + i) ^= vi;
@@ -198,21 +210,27 @@ fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::bin
 /// Processes 4 elements per batch using PMULL + vectorized Barrett reduction.
 #[cfg(target_arch = "aarch64")]
 #[inline]
-fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::binary_fields::BinaryElem32) {
-    use std::arch::aarch64::*;
+fn fft_mul_bf32(
+    v: &mut [crate::binary_fields::BinaryElem32],
+    lambda: crate::binary_fields::BinaryElem32,
+) {
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::aarch64::*;
 
     let half = v.len() / 2;
     let ptr = v.as_mut_ptr() as *mut u32;
 
     unsafe {
-        let lam = lambda.0.0 as u64;
+        let lam = lambda.0 .0 as u64;
 
         // batch4: PMULL-multiply 4 elements by lambda and reduce.
         // Returns (products_vec, w_ptr, w_raw_vec).
         #[inline(always)]
         unsafe fn batch4(
-            ptr: *mut u32, half: usize, i: usize, lam: u64,
+            ptr: *mut u32,
+            half: usize,
+            i: usize,
+            lam: u64,
         ) -> (uint32x4_t, *mut u32, uint32x4_t) {
             let w_ptr = ptr.add(half + i);
             let w_raw = vld1q_u32(w_ptr);
@@ -278,9 +296,10 @@ fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::bin
             let w_i = *ptr.add(half + i) as u64;
             let p = vmull_p64(lam, w_i);
             let val = vgetq_lane_u64(vreinterpretq_u64_p128(p), 0);
-            let reduced = crate::binary_fields::mod_irreducible_32(
-                crate::binary_fields::BinaryPoly64(val)
-            ).0.0;
+            let reduced =
+                crate::binary_fields::mod_irreducible_32(crate::binary_fields::BinaryPoly64(val))
+                    .0
+                     .0;
             let vi = *ptr.add(i) ^ reduced;
             *ptr.add(i) = vi;
             *ptr.add(half + i) ^= vi;
@@ -299,8 +318,8 @@ fn fft_mul_bf32_pair(
     v2: &mut [crate::binary_fields::BinaryElem32],
     lambda: crate::binary_fields::BinaryElem32,
 ) {
-    use std::arch::x86_64::*;
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::x86_64::*;
 
     debug_assert_eq!(v1.len(), v2.len());
     let half = v1.len() / 2;
@@ -308,14 +327,17 @@ fn fft_mul_bf32_pair(
     let p2 = v2.as_mut_ptr() as *mut u32;
 
     unsafe {
-        let lam = lambda.0.0;
+        let lam = lambda.0 .0;
         let lam_vec = _mm_set_epi64x(lam as i64, lam as i64);
         let zero = _mm_setzero_si128();
 
         #[inline(always)]
         unsafe fn batch4(
-            ptr: *mut u32, half: usize, i: usize,
-            lam_vec: __m128i, zero: __m128i,
+            ptr: *mut u32,
+            half: usize,
+            i: usize,
+            lam_vec: __m128i,
+            zero: __m128i,
         ) -> (__m128i, __m128i) {
             let w_ptr = ptr.add(half + i);
             let w_raw = _mm_loadu_si128(w_ptr as *const __m128i);
@@ -329,7 +351,12 @@ fn fft_mul_bf32_pair(
             let a1 = _mm_extract_epi64(p1, 0) as u64;
             let a2 = _mm_extract_epi64(p2, 0) as u64;
             let a3 = _mm_extract_epi64(p3, 0) as u64;
-            let hi = _mm_set_epi32((a3>>32) as i32,(a2>>32) as i32,(a1>>32) as i32,(a0>>32) as i32);
+            let hi = _mm_set_epi32(
+                (a3 >> 32) as i32,
+                (a2 >> 32) as i32,
+                (a1 >> 32) as i32,
+                (a0 >> 32) as i32,
+            );
             let lo = _mm_set_epi32(a3 as i32, a2 as i32, a1 as i32, a0 as i32);
             (simd_mod_irreducible_32_x4(hi, lo), w_raw)
         }
@@ -379,8 +406,10 @@ fn fft_mul_bf32_pair(
                 );
                 let val = _mm_extract_epi64(prod, 0) as u64;
                 let reduced = crate::binary_fields::mod_irreducible_32(
-                    crate::binary_fields::BinaryPoly64(val)
-                ).0.0;
+                    crate::binary_fields::BinaryPoly64(val),
+                )
+                .0
+                 .0;
                 let vi = *ptr.add(i) ^ reduced;
                 *ptr.add(i) = vi;
                 *ptr.add(half + i) ^= vi;
@@ -398,8 +427,8 @@ fn fft_mul_bf32_pair(
     v2: &mut [crate::binary_fields::BinaryElem32],
     lambda: crate::binary_fields::BinaryElem32,
 ) {
-    use std::arch::aarch64::*;
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::aarch64::*;
 
     debug_assert_eq!(v1.len(), v2.len());
     let half = v1.len() / 2;
@@ -407,11 +436,14 @@ fn fft_mul_bf32_pair(
     let p2 = v2.as_mut_ptr() as *mut u32;
 
     unsafe {
-        let lam = lambda.0.0 as u64;
+        let lam = lambda.0 .0 as u64;
 
         #[inline(always)]
         unsafe fn batch4(
-            ptr: *mut u32, half: usize, i: usize, lam: u64,
+            ptr: *mut u32,
+            half: usize,
+            i: usize,
+            lam: u64,
         ) -> (uint32x4_t, uint32x4_t) {
             let w_ptr = ptr.add(half + i);
             let w_raw = vld1q_u32(w_ptr);
@@ -472,8 +504,10 @@ fn fft_mul_bf32_pair(
                 let p = vmull_p64(lam, w_i);
                 let val = vgetq_lane_u64(vreinterpretq_u64_p128(p), 0);
                 let reduced = crate::binary_fields::mod_irreducible_32(
-                    crate::binary_fields::BinaryPoly64(val)
-                ).0.0;
+                    crate::binary_fields::BinaryPoly64(val),
+                )
+                .0
+                 .0;
                 let vi = *ptr.add(i) ^ reduced;
                 *ptr.add(i) = vi;
                 *ptr.add(half + i) ^= vi;
@@ -504,7 +538,10 @@ fn fft_mul_bf32_pair(
     target_arch = "aarch64"
 )))]
 #[inline]
-fn fft_mul_bf32(v: &mut [crate::binary_fields::BinaryElem32], lambda: crate::binary_fields::BinaryElem32) {
+fn fft_mul_bf32(
+    v: &mut [crate::binary_fields::BinaryElem32],
+    lambda: crate::binary_fields::BinaryElem32,
+) {
     fft_mul(v, lambda);
 }
 
@@ -543,7 +580,9 @@ fn fft_twiddles_bf32(
     twiddles: &[crate::binary_fields::BinaryElem32],
     idx: usize,
 ) {
-    if v.len() == 1 { return; }
+    if v.len() == 1 {
+        return;
+    }
     fft_mul_bf32(v, twiddles[idx - 1]);
     let half = v.len() / 2;
     let (u, w) = v.split_at_mut(half);
@@ -563,9 +602,12 @@ fn fft_twiddles_bf32(
 #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate::extension_fields::Gf2p32Direct) {
-    use std::arch::x86_64::*;
+unsafe fn fft_mul_direct(
+    v: &mut [crate::extension_fields::Gf2p32Direct],
+    lambda: crate::extension_fields::Gf2p32Direct,
+) {
     use crate::extension_fields::Gf2p32Direct;
+    use std::arch::x86_64::*;
 
     let half = v.len() / 2;
     let ptr = v.as_mut_ptr() as *mut u32;
@@ -652,38 +694,38 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
                 let w6 = *w_ptr.add(6);
                 let w7 = *w_ptr.add(7);
 
-                let p0 = *lut0.add((w0        & 0xFF) as usize)
-                       ^ *lut1.add(((w0 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w0 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w0 >> 24) & 0xFF) as usize);
-                let p1 = *lut0.add((w1        & 0xFF) as usize)
-                       ^ *lut1.add(((w1 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w1 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w1 >> 24) & 0xFF) as usize);
-                let p2 = *lut0.add((w2        & 0xFF) as usize)
-                       ^ *lut1.add(((w2 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w2 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w2 >> 24) & 0xFF) as usize);
-                let p3 = *lut0.add((w3        & 0xFF) as usize)
-                       ^ *lut1.add(((w3 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w3 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w3 >> 24) & 0xFF) as usize);
-                let p4 = *lut0.add((w4        & 0xFF) as usize)
-                       ^ *lut1.add(((w4 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w4 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w4 >> 24) & 0xFF) as usize);
-                let p5 = *lut0.add((w5        & 0xFF) as usize)
-                       ^ *lut1.add(((w5 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w5 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w5 >> 24) & 0xFF) as usize);
-                let p6 = *lut0.add((w6        & 0xFF) as usize)
-                       ^ *lut1.add(((w6 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w6 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w6 >> 24) & 0xFF) as usize);
-                let p7 = *lut0.add((w7        & 0xFF) as usize)
-                       ^ *lut1.add(((w7 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w7 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w7 >> 24) & 0xFF) as usize);
+                let p0 = *lut0.add((w0 & 0xFF) as usize)
+                    ^ *lut1.add(((w0 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w0 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w0 >> 24) & 0xFF) as usize);
+                let p1 = *lut0.add((w1 & 0xFF) as usize)
+                    ^ *lut1.add(((w1 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w1 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w1 >> 24) & 0xFF) as usize);
+                let p2 = *lut0.add((w2 & 0xFF) as usize)
+                    ^ *lut1.add(((w2 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w2 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w2 >> 24) & 0xFF) as usize);
+                let p3 = *lut0.add((w3 & 0xFF) as usize)
+                    ^ *lut1.add(((w3 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w3 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w3 >> 24) & 0xFF) as usize);
+                let p4 = *lut0.add((w4 & 0xFF) as usize)
+                    ^ *lut1.add(((w4 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w4 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w4 >> 24) & 0xFF) as usize);
+                let p5 = *lut0.add((w5 & 0xFF) as usize)
+                    ^ *lut1.add(((w5 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w5 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w5 >> 24) & 0xFF) as usize);
+                let p6 = *lut0.add((w6 & 0xFF) as usize)
+                    ^ *lut1.add(((w6 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w6 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w6 >> 24) & 0xFF) as usize);
+                let p7 = *lut0.add((w7 & 0xFF) as usize)
+                    ^ *lut1.add(((w7 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w7 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w7 >> 24) & 0xFF) as usize);
 
                 let u_ptr = ptr.add(i);
                 let u0 = *u_ptr ^ p0;
@@ -694,30 +736,30 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
                 let u5 = *u_ptr.add(5) ^ p5;
                 let u6 = *u_ptr.add(6) ^ p6;
                 let u7 = *u_ptr.add(7) ^ p7;
-                *u_ptr         = u0;
-                *u_ptr.add(1)  = u1;
-                *u_ptr.add(2)  = u2;
-                *u_ptr.add(3)  = u3;
-                *u_ptr.add(4)  = u4;
-                *u_ptr.add(5)  = u5;
-                *u_ptr.add(6)  = u6;
-                *u_ptr.add(7)  = u7;
-                *w_ptr         = w0 ^ u0;
-                *w_ptr.add(1)  = w1 ^ u1;
-                *w_ptr.add(2)  = w2 ^ u2;
-                *w_ptr.add(3)  = w3 ^ u3;
-                *w_ptr.add(4)  = w4 ^ u4;
-                *w_ptr.add(5)  = w5 ^ u5;
-                *w_ptr.add(6)  = w6 ^ u6;
-                *w_ptr.add(7)  = w7 ^ u7;
+                *u_ptr = u0;
+                *u_ptr.add(1) = u1;
+                *u_ptr.add(2) = u2;
+                *u_ptr.add(3) = u3;
+                *u_ptr.add(4) = u4;
+                *u_ptr.add(5) = u5;
+                *u_ptr.add(6) = u6;
+                *u_ptr.add(7) = u7;
+                *w_ptr = w0 ^ u0;
+                *w_ptr.add(1) = w1 ^ u1;
+                *w_ptr.add(2) = w2 ^ u2;
+                *w_ptr.add(3) = w3 ^ u3;
+                *w_ptr.add(4) = w4 ^ u4;
+                *w_ptr.add(5) = w5 ^ u5;
+                *w_ptr.add(6) = w6 ^ u6;
+                *w_ptr.add(7) = w7 ^ u7;
                 i += 8;
             }
             while i < half {
                 let w_i = *ptr.add(half + i);
-                let p = *lut0.add((w_i        & 0xFF) as usize)
-                      ^ *lut1.add(((w_i >>  8) & 0xFF) as usize)
-                      ^ *lut2.add(((w_i >> 16) & 0xFF) as usize)
-                      ^ *lut3.add(((w_i >> 24) & 0xFF) as usize);
+                let p = *lut0.add((w_i & 0xFF) as usize)
+                    ^ *lut1.add(((w_i >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w_i >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w_i >> 24) & 0xFF) as usize);
                 let u_new = *ptr.add(i) ^ p;
                 *ptr.add(i) = u_new;
                 *ptr.add(half + i) = w_i ^ u_new;
@@ -732,7 +774,9 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
         // Pack lambda once
         let zero = _mm_setzero_si128();
         let lam_packed = _mm_unpacklo_epi8(
-            _mm_cvtsi32_si128(u32::from_le_bytes(lambda.coeffs) as i32), zero);
+            _mm_cvtsi32_si128(u32::from_le_bytes(lambda.coeffs) as i32),
+            zero,
+        );
         let mask_ff = _mm_set1_epi16(0xFF);
         let lut_packed = crate::extension_fields::irred_mul_lut_packed_ptr();
 
@@ -740,8 +784,11 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
         // per reduction stage (3 total) instead of 4 byte loads per stage.
         #[inline(always)]
         unsafe fn mul_one_u32(
-            lam_packed: __m128i, zero: __m128i, mask_ff: __m128i,
-            lut: *const u32, w: u32,
+            lam_packed: __m128i,
+            zero: __m128i,
+            mask_ff: __m128i,
+            lut: *const u32,
+            w: u32,
         ) -> u32 {
             let b = _mm_unpacklo_epi8(_mm_cvtsi32_si128(w as i32), zero);
             let prod = _mm_clmulepi64_si128(lam_packed, b, 0x00);
@@ -776,8 +823,8 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
             // Since the packed LUT is already in the c[0..3] layout,
             // we need different shifts for the earlier stages.
 
-            let b0 = ( bytes        & 0xFF) as u32;
-            let b1 = ((bytes >>  8) & 0xFF) as u32;
+            let b0 = (bytes & 0xFF) as u32;
+            let b1 = ((bytes >> 8) & 0xFF) as u32;
             let b2 = ((bytes >> 16) & 0xFF) as u32;
             let b3 = ((bytes >> 24) & 0xFF) as u32;
             let b4 = ((bytes >> 32) & 0xFF) as u8;
@@ -793,23 +840,23 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
             let l6 = *lut.add(b6 as usize);
             let mut c4 = b4 ^ (((l6 >> 16) & 0xFF) as u8);
             let c5 = b5 ^ (((l6 >> 24) & 0xFF) as u8);
-            c ^= l6 << 16;                     // affects c[2..5] bytes; c[4..5] ignored here
-            // Only the lower 16 bits of (l6 << 16) land in c[2..3]; c[4..5]
-            // portion was meant for b4,b5 which we handle separately above.
-            // So we need to mask: only XOR the low 16 bits into c's upper 16 bits.
-            // Actually (l6 << 16) already lands in c[2..3] of a u32; c[4..5] spill out of u32.
-            // Good — no masking needed.
+            c ^= l6 << 16; // affects c[2..5] bytes; c[4..5] ignored here
+                           // Only the lower 16 bits of (l6 << 16) land in c[2..3]; c[4..5]
+                           // portion was meant for b4,b5 which we handle separately above.
+                           // So we need to mask: only XOR the low 16 bits into c's upper 16 bits.
+                           // Actually (l6 << 16) already lands in c[2..3] of a u32; c[4..5] spill out of u32.
+                           // Good — no masking needed.
 
             // Stage 2: t=c5. Contributes to c[1..4].
             let l5 = *lut.add(c5 as usize);
-            c4 ^= ((l5 >> 24) & 0xFF) as u8;   // c5 -> r3 -> c[4]
-            c ^= l5 << 8;                      // l5 shifted by 1 byte: c[1..4]
-            // The c[4] byte spilled out of the u32; it's handled via c4.
-            // Need to XOR c[4] portion of l5 into c4 (already done above).
+            c4 ^= ((l5 >> 24) & 0xFF) as u8; // c5 -> r3 -> c[4]
+            c ^= l5 << 8; // l5 shifted by 1 byte: c[1..4]
+                          // The c[4] byte spilled out of the u32; it's handled via c4.
+                          // Need to XOR c[4] portion of l5 into c4 (already done above).
 
             // Stage 3: t=c4. Contributes to c[0..3].
             let l4 = *lut.add(c4 as usize);
-            c ^= l4;                           // l4 in c[0..3]
+            c ^= l4; // l4 in c[0..3]
 
             c
         }
@@ -845,27 +892,27 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
             let u5 = *u_ptr.add(5) ^ p5;
             let u6 = *u_ptr.add(6) ^ p6;
             let u7 = *u_ptr.add(7) ^ p7;
-            *u_ptr         = u0;
-            *u_ptr.add(1)  = u1;
-            *u_ptr.add(2)  = u2;
-            *u_ptr.add(3)  = u3;
-            *u_ptr.add(4)  = u4;
-            *u_ptr.add(5)  = u5;
-            *u_ptr.add(6)  = u6;
-            *u_ptr.add(7)  = u7;
-            *w_ptr         = w0 ^ u0;
-            *w_ptr.add(1)  = w1 ^ u1;
-            *w_ptr.add(2)  = w2 ^ u2;
-            *w_ptr.add(3)  = w3 ^ u3;
-            *w_ptr.add(4)  = w4 ^ u4;
-            *w_ptr.add(5)  = w5 ^ u5;
-            *w_ptr.add(6)  = w6 ^ u6;
-            *w_ptr.add(7)  = w7 ^ u7;
+            *u_ptr = u0;
+            *u_ptr.add(1) = u1;
+            *u_ptr.add(2) = u2;
+            *u_ptr.add(3) = u3;
+            *u_ptr.add(4) = u4;
+            *u_ptr.add(5) = u5;
+            *u_ptr.add(6) = u6;
+            *u_ptr.add(7) = u7;
+            *w_ptr = w0 ^ u0;
+            *w_ptr.add(1) = w1 ^ u1;
+            *w_ptr.add(2) = w2 ^ u2;
+            *w_ptr.add(3) = w3 ^ u3;
+            *w_ptr.add(4) = w4 ^ u4;
+            *w_ptr.add(5) = w5 ^ u5;
+            *w_ptr.add(6) = w6 ^ u6;
+            *w_ptr.add(7) = w7 ^ u7;
             i += 8;
         }
         while i < half {
             let w_i = *ptr.add(half + i);
-            let p   = mul_one_u32(lam_packed, zero, mask_ff, lut_packed, w_i);
+            let p = mul_one_u32(lam_packed, zero, mask_ff, lut_packed, w_i);
             let u_new = *ptr.add(i) ^ p;
             *ptr.add(i) = u_new;
             *ptr.add(half + i) = w_i ^ u_new;
@@ -886,9 +933,12 @@ unsafe fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda
 ///     (vs Intel's 7/1), so this path is much cheaper than on x86.
 #[cfg(target_arch = "aarch64")]
 #[inline]
-fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate::extension_fields::Gf2p32Direct) {
-    use std::arch::aarch64::*;
+fn fft_mul_direct(
+    v: &mut [crate::extension_fields::Gf2p32Direct],
+    lambda: crate::extension_fields::Gf2p32Direct,
+) {
     use crate::extension_fields::Gf2p32Direct;
+    use std::arch::aarch64::*;
 
     let half = v.len() / 2;
     let ptr = v.as_mut_ptr() as *mut u32;
@@ -908,7 +958,8 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
             for i in 0..4 {
                 let mut coeffs = [0u8; 4];
                 coeffs[i] = 1;
-                let base_i = u32::from_le_bytes(lambda.mul_x4_x_1_lut(Gf2p32Direct { coeffs }).coeffs);
+                let base_i =
+                    u32::from_le_bytes(lambda.mul_x4_x_1_lut(Gf2p32Direct { coeffs }).coeffs);
                 base_shifts[i][0] = base_i;
                 for k in 1..8 {
                     base_shifts[i][k] = mul2_u32(base_shifts[i][k - 1]);
@@ -966,38 +1017,38 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
                 let w6 = *w_ptr.add(6);
                 let w7 = *w_ptr.add(7);
 
-                let p0 = *lut0.add((w0        & 0xFF) as usize)
-                       ^ *lut1.add(((w0 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w0 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w0 >> 24) & 0xFF) as usize);
-                let p1 = *lut0.add((w1        & 0xFF) as usize)
-                       ^ *lut1.add(((w1 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w1 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w1 >> 24) & 0xFF) as usize);
-                let p2 = *lut0.add((w2        & 0xFF) as usize)
-                       ^ *lut1.add(((w2 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w2 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w2 >> 24) & 0xFF) as usize);
-                let p3 = *lut0.add((w3        & 0xFF) as usize)
-                       ^ *lut1.add(((w3 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w3 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w3 >> 24) & 0xFF) as usize);
-                let p4 = *lut0.add((w4        & 0xFF) as usize)
-                       ^ *lut1.add(((w4 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w4 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w4 >> 24) & 0xFF) as usize);
-                let p5 = *lut0.add((w5        & 0xFF) as usize)
-                       ^ *lut1.add(((w5 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w5 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w5 >> 24) & 0xFF) as usize);
-                let p6 = *lut0.add((w6        & 0xFF) as usize)
-                       ^ *lut1.add(((w6 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w6 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w6 >> 24) & 0xFF) as usize);
-                let p7 = *lut0.add((w7        & 0xFF) as usize)
-                       ^ *lut1.add(((w7 >>  8) & 0xFF) as usize)
-                       ^ *lut2.add(((w7 >> 16) & 0xFF) as usize)
-                       ^ *lut3.add(((w7 >> 24) & 0xFF) as usize);
+                let p0 = *lut0.add((w0 & 0xFF) as usize)
+                    ^ *lut1.add(((w0 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w0 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w0 >> 24) & 0xFF) as usize);
+                let p1 = *lut0.add((w1 & 0xFF) as usize)
+                    ^ *lut1.add(((w1 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w1 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w1 >> 24) & 0xFF) as usize);
+                let p2 = *lut0.add((w2 & 0xFF) as usize)
+                    ^ *lut1.add(((w2 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w2 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w2 >> 24) & 0xFF) as usize);
+                let p3 = *lut0.add((w3 & 0xFF) as usize)
+                    ^ *lut1.add(((w3 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w3 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w3 >> 24) & 0xFF) as usize);
+                let p4 = *lut0.add((w4 & 0xFF) as usize)
+                    ^ *lut1.add(((w4 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w4 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w4 >> 24) & 0xFF) as usize);
+                let p5 = *lut0.add((w5 & 0xFF) as usize)
+                    ^ *lut1.add(((w5 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w5 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w5 >> 24) & 0xFF) as usize);
+                let p6 = *lut0.add((w6 & 0xFF) as usize)
+                    ^ *lut1.add(((w6 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w6 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w6 >> 24) & 0xFF) as usize);
+                let p7 = *lut0.add((w7 & 0xFF) as usize)
+                    ^ *lut1.add(((w7 >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w7 >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w7 >> 24) & 0xFF) as usize);
 
                 let u_ptr = ptr.add(i);
                 let u0 = *u_ptr ^ p0;
@@ -1008,30 +1059,30 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
                 let u5 = *u_ptr.add(5) ^ p5;
                 let u6 = *u_ptr.add(6) ^ p6;
                 let u7 = *u_ptr.add(7) ^ p7;
-                *u_ptr         = u0;
-                *u_ptr.add(1)  = u1;
-                *u_ptr.add(2)  = u2;
-                *u_ptr.add(3)  = u3;
-                *u_ptr.add(4)  = u4;
-                *u_ptr.add(5)  = u5;
-                *u_ptr.add(6)  = u6;
-                *u_ptr.add(7)  = u7;
-                *w_ptr         = w0 ^ u0;
-                *w_ptr.add(1)  = w1 ^ u1;
-                *w_ptr.add(2)  = w2 ^ u2;
-                *w_ptr.add(3)  = w3 ^ u3;
-                *w_ptr.add(4)  = w4 ^ u4;
-                *w_ptr.add(5)  = w5 ^ u5;
-                *w_ptr.add(6)  = w6 ^ u6;
-                *w_ptr.add(7)  = w7 ^ u7;
+                *u_ptr = u0;
+                *u_ptr.add(1) = u1;
+                *u_ptr.add(2) = u2;
+                *u_ptr.add(3) = u3;
+                *u_ptr.add(4) = u4;
+                *u_ptr.add(5) = u5;
+                *u_ptr.add(6) = u6;
+                *u_ptr.add(7) = u7;
+                *w_ptr = w0 ^ u0;
+                *w_ptr.add(1) = w1 ^ u1;
+                *w_ptr.add(2) = w2 ^ u2;
+                *w_ptr.add(3) = w3 ^ u3;
+                *w_ptr.add(4) = w4 ^ u4;
+                *w_ptr.add(5) = w5 ^ u5;
+                *w_ptr.add(6) = w6 ^ u6;
+                *w_ptr.add(7) = w7 ^ u7;
                 i += 8;
             }
             while i < half {
                 let w_i = *ptr.add(half + i);
-                let p = *lut0.add((w_i        & 0xFF) as usize)
-                      ^ *lut1.add(((w_i >>  8) & 0xFF) as usize)
-                      ^ *lut2.add(((w_i >> 16) & 0xFF) as usize)
-                      ^ *lut3.add(((w_i >> 24) & 0xFF) as usize);
+                let p = *lut0.add((w_i & 0xFF) as usize)
+                    ^ *lut1.add(((w_i >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w_i >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w_i >> 24) & 0xFF) as usize);
                 let u_new = *ptr.add(i) ^ p;
                 *ptr.add(i) = u_new;
                 *ptr.add(half + i) = w_i ^ u_new;
@@ -1048,7 +1099,7 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
         // Pack lambda's 4 bytes into 4 × 16-bit lanes (low 64 bits of vector)
         let lam_u64 = u32::from_le_bytes(lambda.coeffs) as u64;
         let lam_bytes = vcreate_u8(lam_u64);
-        let lam_wide = vmovl_u8(lam_bytes);            // u8x8 → u16x8
+        let lam_wide = vmovl_u8(lam_bytes); // u8x8 → u16x8
         let lam_packed = vgetq_lane_u64(vreinterpretq_u64_u16(lam_wide), 0);
         let lut = crate::extension_fields::irred_mul_lut_packed_ptr();
 
@@ -1088,8 +1139,8 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
             let res_u8 = vmovn_u16(res);
             let bytes = vget_lane_u64(vreinterpret_u64_u8(res_u8), 0);
 
-            let b0 = ( bytes        & 0xFF) as u32;
-            let b1 = ((bytes >>  8) & 0xFF) as u32;
+            let b0 = (bytes & 0xFF) as u32;
+            let b1 = ((bytes >> 8) & 0xFF) as u32;
             let b2 = ((bytes >> 16) & 0xFF) as u32;
             let b3 = ((bytes >> 24) & 0xFF) as u32;
             let b4 = ((bytes >> 32) & 0xFF) as u8;
@@ -1144,22 +1195,22 @@ fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate
             let u5 = *u_ptr.add(5) ^ p5;
             let u6 = *u_ptr.add(6) ^ p6;
             let u7 = *u_ptr.add(7) ^ p7;
-            *u_ptr         = u0;
-            *u_ptr.add(1)  = u1;
-            *u_ptr.add(2)  = u2;
-            *u_ptr.add(3)  = u3;
-            *u_ptr.add(4)  = u4;
-            *u_ptr.add(5)  = u5;
-            *u_ptr.add(6)  = u6;
-            *u_ptr.add(7)  = u7;
-            *w_ptr         = w0 ^ u0;
-            *w_ptr.add(1)  = w1 ^ u1;
-            *w_ptr.add(2)  = w2 ^ u2;
-            *w_ptr.add(3)  = w3 ^ u3;
-            *w_ptr.add(4)  = w4 ^ u4;
-            *w_ptr.add(5)  = w5 ^ u5;
-            *w_ptr.add(6)  = w6 ^ u6;
-            *w_ptr.add(7)  = w7 ^ u7;
+            *u_ptr = u0;
+            *u_ptr.add(1) = u1;
+            *u_ptr.add(2) = u2;
+            *u_ptr.add(3) = u3;
+            *u_ptr.add(4) = u4;
+            *u_ptr.add(5) = u5;
+            *u_ptr.add(6) = u6;
+            *u_ptr.add(7) = u7;
+            *w_ptr = w0 ^ u0;
+            *w_ptr.add(1) = w1 ^ u1;
+            *w_ptr.add(2) = w2 ^ u2;
+            *w_ptr.add(3) = w3 ^ u3;
+            *w_ptr.add(4) = w4 ^ u4;
+            *w_ptr.add(5) = w5 ^ u5;
+            *w_ptr.add(6) = w6 ^ u6;
+            *w_ptr.add(7) = w7 ^ u7;
             i += 8;
         }
         while i < half {
@@ -1184,8 +1235,8 @@ fn fft_mul_direct_pair(
     v2: &mut [crate::extension_fields::Gf2p32Direct],
     lambda: crate::extension_fields::Gf2p32Direct,
 ) {
-    use std::arch::aarch64::*;
     use crate::extension_fields::Gf2p32Direct;
+    use std::arch::aarch64::*;
 
     debug_assert_eq!(v1.len(), v2.len());
     let half = v1.len() / 2;
@@ -1207,7 +1258,8 @@ fn fft_mul_direct_pair(
             for i in 0..4 {
                 let mut coeffs = [0u8; 4];
                 coeffs[i] = 1;
-                let base_i = u32::from_le_bytes(lambda.mul_x4_x_1_lut(Gf2p32Direct { coeffs }).coeffs);
+                let base_i =
+                    u32::from_le_bytes(lambda.mul_x4_x_1_lut(Gf2p32Direct { coeffs }).coeffs);
                 base_shifts[i][0] = base_i;
                 for k in 1..8 {
                     base_shifts[i][k] = mul2_u32(base_shifts[i][k - 1]);
@@ -1254,12 +1306,17 @@ fn fft_mul_direct_pair(
             // Doubles the outstanding LUT loads + u/w accesses, giving the
             // OoO engine more independent work to schedule.
             #[inline(always)]
-            unsafe fn lookup4(lut0: *const u32, lut1: *const u32,
-                              lut2: *const u32, lut3: *const u32, w: u32) -> u32 {
-                *lut0.add((w        & 0xFF) as usize)
-              ^ *lut1.add(((w >>  8) & 0xFF) as usize)
-              ^ *lut2.add(((w >> 16) & 0xFF) as usize)
-              ^ *lut3.add(((w >> 24) & 0xFF) as usize)
+            unsafe fn lookup4(
+                lut0: *const u32,
+                lut1: *const u32,
+                lut2: *const u32,
+                lut3: *const u32,
+                w: u32,
+            ) -> u32 {
+                *lut0.add((w & 0xFF) as usize)
+                    ^ *lut1.add(((w >> 8) & 0xFF) as usize)
+                    ^ *lut2.add(((w >> 16) & 0xFF) as usize)
+                    ^ *lut3.add(((w >> 24) & 0xFF) as usize)
             }
 
             let mut i = 0usize;
@@ -1273,14 +1330,22 @@ fn fft_mul_direct_pair(
                 // Load all 16 w values up front (8 per row)
                 let w1_ptr = p1.add(half + i);
                 let w2_ptr = p2.add(half + i);
-                let a0 = *w1_ptr;          let b0 = *w2_ptr;
-                let a1 = *w1_ptr.add(1);   let b1 = *w2_ptr.add(1);
-                let a2 = *w1_ptr.add(2);   let b2 = *w2_ptr.add(2);
-                let a3 = *w1_ptr.add(3);   let b3 = *w2_ptr.add(3);
-                let a4 = *w1_ptr.add(4);   let b4 = *w2_ptr.add(4);
-                let a5 = *w1_ptr.add(5);   let b5 = *w2_ptr.add(5);
-                let a6 = *w1_ptr.add(6);   let b6 = *w2_ptr.add(6);
-                let a7 = *w1_ptr.add(7);   let b7 = *w2_ptr.add(7);
+                let a0 = *w1_ptr;
+                let b0 = *w2_ptr;
+                let a1 = *w1_ptr.add(1);
+                let b1 = *w2_ptr.add(1);
+                let a2 = *w1_ptr.add(2);
+                let b2 = *w2_ptr.add(2);
+                let a3 = *w1_ptr.add(3);
+                let b3 = *w2_ptr.add(3);
+                let a4 = *w1_ptr.add(4);
+                let b4 = *w2_ptr.add(4);
+                let a5 = *w1_ptr.add(5);
+                let b5 = *w2_ptr.add(5);
+                let a6 = *w1_ptr.add(6);
+                let b6 = *w2_ptr.add(6);
+                let a7 = *w1_ptr.add(7);
+                let b7 = *w2_ptr.add(7);
 
                 // Compute all 16 products. Loads from the LUT are independent
                 // across both rows and across the 8 elements within each row,
@@ -1305,32 +1370,56 @@ fn fft_mul_direct_pair(
                 // Read u (16 loads), XOR with products, write u_new (16 stores)
                 let u1_ptr = p1.add(i);
                 let u2_ptr = p2.add(i);
-                let ua0 = *u1_ptr ^ pa0;          let ub0 = *u2_ptr ^ pb0;
-                let ua1 = *u1_ptr.add(1) ^ pa1;   let ub1 = *u2_ptr.add(1) ^ pb1;
-                let ua2 = *u1_ptr.add(2) ^ pa2;   let ub2 = *u2_ptr.add(2) ^ pb2;
-                let ua3 = *u1_ptr.add(3) ^ pa3;   let ub3 = *u2_ptr.add(3) ^ pb3;
-                let ua4 = *u1_ptr.add(4) ^ pa4;   let ub4 = *u2_ptr.add(4) ^ pb4;
-                let ua5 = *u1_ptr.add(5) ^ pa5;   let ub5 = *u2_ptr.add(5) ^ pb5;
-                let ua6 = *u1_ptr.add(6) ^ pa6;   let ub6 = *u2_ptr.add(6) ^ pb6;
-                let ua7 = *u1_ptr.add(7) ^ pa7;   let ub7 = *u2_ptr.add(7) ^ pb7;
+                let ua0 = *u1_ptr ^ pa0;
+                let ub0 = *u2_ptr ^ pb0;
+                let ua1 = *u1_ptr.add(1) ^ pa1;
+                let ub1 = *u2_ptr.add(1) ^ pb1;
+                let ua2 = *u1_ptr.add(2) ^ pa2;
+                let ub2 = *u2_ptr.add(2) ^ pb2;
+                let ua3 = *u1_ptr.add(3) ^ pa3;
+                let ub3 = *u2_ptr.add(3) ^ pb3;
+                let ua4 = *u1_ptr.add(4) ^ pa4;
+                let ub4 = *u2_ptr.add(4) ^ pb4;
+                let ua5 = *u1_ptr.add(5) ^ pa5;
+                let ub5 = *u2_ptr.add(5) ^ pb5;
+                let ua6 = *u1_ptr.add(6) ^ pa6;
+                let ub6 = *u2_ptr.add(6) ^ pb6;
+                let ua7 = *u1_ptr.add(7) ^ pa7;
+                let ub7 = *u2_ptr.add(7) ^ pb7;
 
-                *u1_ptr        = ua0;  *u2_ptr        = ub0;
-                *u1_ptr.add(1) = ua1;  *u2_ptr.add(1) = ub1;
-                *u1_ptr.add(2) = ua2;  *u2_ptr.add(2) = ub2;
-                *u1_ptr.add(3) = ua3;  *u2_ptr.add(3) = ub3;
-                *u1_ptr.add(4) = ua4;  *u2_ptr.add(4) = ub4;
-                *u1_ptr.add(5) = ua5;  *u2_ptr.add(5) = ub5;
-                *u1_ptr.add(6) = ua6;  *u2_ptr.add(6) = ub6;
-                *u1_ptr.add(7) = ua7;  *u2_ptr.add(7) = ub7;
+                *u1_ptr = ua0;
+                *u2_ptr = ub0;
+                *u1_ptr.add(1) = ua1;
+                *u2_ptr.add(1) = ub1;
+                *u1_ptr.add(2) = ua2;
+                *u2_ptr.add(2) = ub2;
+                *u1_ptr.add(3) = ua3;
+                *u2_ptr.add(3) = ub3;
+                *u1_ptr.add(4) = ua4;
+                *u2_ptr.add(4) = ub4;
+                *u1_ptr.add(5) = ua5;
+                *u2_ptr.add(5) = ub5;
+                *u1_ptr.add(6) = ua6;
+                *u2_ptr.add(6) = ub6;
+                *u1_ptr.add(7) = ua7;
+                *u2_ptr.add(7) = ub7;
 
-                *w1_ptr        = a0 ^ ua0;  *w2_ptr        = b0 ^ ub0;
-                *w1_ptr.add(1) = a1 ^ ua1;  *w2_ptr.add(1) = b1 ^ ub1;
-                *w1_ptr.add(2) = a2 ^ ua2;  *w2_ptr.add(2) = b2 ^ ub2;
-                *w1_ptr.add(3) = a3 ^ ua3;  *w2_ptr.add(3) = b3 ^ ub3;
-                *w1_ptr.add(4) = a4 ^ ua4;  *w2_ptr.add(4) = b4 ^ ub4;
-                *w1_ptr.add(5) = a5 ^ ua5;  *w2_ptr.add(5) = b5 ^ ub5;
-                *w1_ptr.add(6) = a6 ^ ua6;  *w2_ptr.add(6) = b6 ^ ub6;
-                *w1_ptr.add(7) = a7 ^ ua7;  *w2_ptr.add(7) = b7 ^ ub7;
+                *w1_ptr = a0 ^ ua0;
+                *w2_ptr = b0 ^ ub0;
+                *w1_ptr.add(1) = a1 ^ ua1;
+                *w2_ptr.add(1) = b1 ^ ub1;
+                *w1_ptr.add(2) = a2 ^ ua2;
+                *w2_ptr.add(2) = b2 ^ ub2;
+                *w1_ptr.add(3) = a3 ^ ua3;
+                *w2_ptr.add(3) = b3 ^ ub3;
+                *w1_ptr.add(4) = a4 ^ ua4;
+                *w2_ptr.add(4) = b4 ^ ub4;
+                *w1_ptr.add(5) = a5 ^ ua5;
+                *w2_ptr.add(5) = b5 ^ ub5;
+                *w1_ptr.add(6) = a6 ^ ua6;
+                *w2_ptr.add(6) = b6 ^ ub6;
+                *w1_ptr.add(7) = a7 ^ ua7;
+                *w2_ptr.add(7) = b7 ^ ub7;
 
                 i += 8;
             }
@@ -1383,8 +1472,8 @@ fn fft_mul_direct_pair(
             let res_u8 = vmovn_u16(res);
             let bytes = vget_lane_u64(vreinterpret_u64_u8(res_u8), 0);
 
-            let b0 = ( bytes        & 0xFF) as u32;
-            let b1 = ((bytes >>  8) & 0xFF) as u32;
+            let b0 = (bytes & 0xFF) as u32;
+            let b1 = ((bytes >> 8) & 0xFF) as u32;
             let b2 = ((bytes >> 16) & 0xFF) as u32;
             let b3 = ((bytes >> 24) & 0xFF) as u32;
             let b4 = ((bytes >> 32) & 0xFF) as u8;
@@ -1411,10 +1500,14 @@ fn fft_mul_direct_pair(
         while i + 4 <= half {
             let w1_ptr = p1.add(half + i);
             let w2_ptr = p2.add(half + i);
-            let a0 = *w1_ptr;        let b0 = *w2_ptr;
-            let a1 = *w1_ptr.add(1); let b1 = *w2_ptr.add(1);
-            let a2 = *w1_ptr.add(2); let b2 = *w2_ptr.add(2);
-            let a3 = *w1_ptr.add(3); let b3 = *w2_ptr.add(3);
+            let a0 = *w1_ptr;
+            let b0 = *w2_ptr;
+            let a1 = *w1_ptr.add(1);
+            let b1 = *w2_ptr.add(1);
+            let a2 = *w1_ptr.add(2);
+            let b2 = *w2_ptr.add(2);
+            let a3 = *w1_ptr.add(3);
+            let b3 = *w2_ptr.add(3);
 
             let pa0 = mul_one_u32(lam_packed, lut, a0);
             let pb0 = mul_one_u32(lam_packed, lut, b0);
@@ -1427,19 +1520,31 @@ fn fft_mul_direct_pair(
 
             let u1_ptr = p1.add(i);
             let u2_ptr = p2.add(i);
-            let ua0 = *u1_ptr ^ pa0;        let ub0 = *u2_ptr ^ pb0;
-            let ua1 = *u1_ptr.add(1) ^ pa1; let ub1 = *u2_ptr.add(1) ^ pb1;
-            let ua2 = *u1_ptr.add(2) ^ pa2; let ub2 = *u2_ptr.add(2) ^ pb2;
-            let ua3 = *u1_ptr.add(3) ^ pa3; let ub3 = *u2_ptr.add(3) ^ pb3;
+            let ua0 = *u1_ptr ^ pa0;
+            let ub0 = *u2_ptr ^ pb0;
+            let ua1 = *u1_ptr.add(1) ^ pa1;
+            let ub1 = *u2_ptr.add(1) ^ pb1;
+            let ua2 = *u1_ptr.add(2) ^ pa2;
+            let ub2 = *u2_ptr.add(2) ^ pb2;
+            let ua3 = *u1_ptr.add(3) ^ pa3;
+            let ub3 = *u2_ptr.add(3) ^ pb3;
 
-            *u1_ptr        = ua0;  *u2_ptr        = ub0;
-            *u1_ptr.add(1) = ua1;  *u2_ptr.add(1) = ub1;
-            *u1_ptr.add(2) = ua2;  *u2_ptr.add(2) = ub2;
-            *u1_ptr.add(3) = ua3;  *u2_ptr.add(3) = ub3;
-            *w1_ptr        = a0 ^ ua0;  *w2_ptr        = b0 ^ ub0;
-            *w1_ptr.add(1) = a1 ^ ua1;  *w2_ptr.add(1) = b1 ^ ub1;
-            *w1_ptr.add(2) = a2 ^ ua2;  *w2_ptr.add(2) = b2 ^ ub2;
-            *w1_ptr.add(3) = a3 ^ ua3;  *w2_ptr.add(3) = b3 ^ ub3;
+            *u1_ptr = ua0;
+            *u2_ptr = ub0;
+            *u1_ptr.add(1) = ua1;
+            *u2_ptr.add(1) = ub1;
+            *u1_ptr.add(2) = ua2;
+            *u2_ptr.add(2) = ub2;
+            *u1_ptr.add(3) = ua3;
+            *u2_ptr.add(3) = ub3;
+            *w1_ptr = a0 ^ ua0;
+            *w2_ptr = b0 ^ ub0;
+            *w1_ptr.add(1) = a1 ^ ua1;
+            *w2_ptr.add(1) = b1 ^ ub1;
+            *w1_ptr.add(2) = a2 ^ ua2;
+            *w2_ptr.add(2) = b2 ^ ub2;
+            *w1_ptr.add(3) = a3 ^ ua3;
+            *w2_ptr.add(3) = b3 ^ ub3;
 
             i += 4;
         }
@@ -1469,9 +1574,13 @@ fn fft_mul_direct_pair(
     lambda: crate::extension_fields::Gf2p32Direct,
 ) {
     #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
-    unsafe { fft_mul_direct(v1, lambda); }
+    unsafe {
+        fft_mul_direct(v1, lambda);
+    }
     #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
-    unsafe { fft_mul_direct(v2, lambda); }
+    unsafe {
+        fft_mul_direct(v2, lambda);
+    }
     #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq")))]
     fft_mul_direct(v1, lambda);
     #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq")))]
@@ -1484,7 +1593,10 @@ fn fft_mul_direct_pair(
     target_arch = "aarch64",
 )))]
 #[inline]
-fn fft_mul_direct(v: &mut [crate::extension_fields::Gf2p32Direct], lambda: crate::extension_fields::Gf2p32Direct) {
+fn fft_mul_direct(
+    v: &mut [crate::extension_fields::Gf2p32Direct],
+    lambda: crate::extension_fields::Gf2p32Direct,
+) {
     let half = v.len() / 2;
     let mut i = 0usize;
     while i + 4 <= half {
@@ -1527,9 +1639,13 @@ fn fft_twiddles_direct(
     twiddles: &[crate::extension_fields::Gf2p32Direct],
     idx: usize,
 ) {
-    if v.len() == 1 { return; }
+    if v.len() == 1 {
+        return;
+    }
     #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
-    unsafe { fft_mul_direct(v, twiddles[idx - 1]); }
+    unsafe {
+        fft_mul_direct(v, twiddles[idx - 1]);
+    }
     #[cfg(not(all(target_arch = "x86_64", target_feature = "pclmulqdq")))]
     fft_mul_direct(v, twiddles[idx - 1]);
     let half = v.len() / 2;
@@ -1558,7 +1674,9 @@ fn fft_twiddles_direct_pair(
     twiddles: &[crate::extension_fields::Gf2p32Direct],
     idx: usize,
 ) {
-    if v1.len() == 1 { return; }
+    if v1.len() == 1 {
+        return;
+    }
     fft_mul_direct_pair(v1, v2, twiddles[idx - 1]);
     let half = v1.len() / 2;
     let (u1, w1) = v1.split_at_mut(half);
@@ -1590,7 +1708,9 @@ fn fft_twiddles_bf32_pair(
     twiddles: &[crate::binary_fields::BinaryElem32],
     idx: usize,
 ) {
-    if v1.len() == 1 { return; }
+    if v1.len() == 1 {
+        return;
+    }
     fft_mul_bf32_pair(v1, v2, twiddles[idx - 1]);
     let half = v1.len() / 2;
     let (u1, w1) = v1.split_at_mut(half);
@@ -1619,7 +1739,9 @@ fn fft_twiddles_bf32_parallel(
     idx: usize,
     thread_depth: usize,
 ) {
-    if v.len() == 1 { return; }
+    if v.len() == 1 {
+        return;
+    }
     fft_mul_bf32(v, twiddles[idx - 1]);
     let half = v.len() / 2;
     if thread_depth > 0 {
@@ -1722,7 +1844,11 @@ pub fn fft<T: BinaryElem + Send + Sync>(v: &mut [T], twiddles: &[T], parallel: b
 }
 
 /// SIMD-optimized FFT for BinaryElem32.
-pub fn fft_bf32(v: &mut [crate::binary_fields::BinaryElem32], twiddles: &[crate::binary_fields::BinaryElem32], parallel: bool) {
+pub fn fft_bf32(
+    v: &mut [crate::binary_fields::BinaryElem32],
+    twiddles: &[crate::binary_fields::BinaryElem32],
+    parallel: bool,
+) {
     let n = v.len();
     assert!(n.is_power_of_two(), "FFT size must be a power of 2");
 
@@ -1868,7 +1994,7 @@ pub fn compute_pis<T: BinaryElem>(pis_len: usize, sks_vks: &[T]) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binary_fields::{BinaryElem32, BinaryElem128};
+    use crate::binary_fields::{BinaryElem128, BinaryElem32};
     use rand::RngExt;
 
     #[test]
@@ -2005,8 +2131,10 @@ mod tests {
             let mut v_simd = data.clone();
             fft_bf32(&mut v_simd, &twiddles, false);
 
-            assert_eq!(v_generic, v_simd,
-                "fft_bf32 differs from generic fft at k={k} (n={n})");
+            assert_eq!(
+                v_generic, v_simd,
+                "fft_bf32 differs from generic fft at k={k} (n={n})"
+            );
         }
     }
 
@@ -2028,8 +2156,10 @@ mod tests {
             let mut v_spec = data.clone();
             fft_direct(&mut v_spec, &twiddles);
 
-            assert_eq!(v_generic, v_spec,
-                "fft_direct differs from generic fft at k={k}");
+            assert_eq!(
+                v_generic, v_spec,
+                "fft_direct differs from generic fft at k={k}"
+            );
         }
     }
 

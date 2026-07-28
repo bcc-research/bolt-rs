@@ -98,7 +98,9 @@ fn sumcheck_verifier<T: BinaryElem + Send + Sync>(
 ) -> bool {
     let mut h = claimed_sum;
     for (i, &(g0, g1)) in transcript.iter().enumerate() {
-        if g0 + g1 != h { return false; }
+        if g0 + g1 != h {
+            return false;
+        }
         h = g0 * (T::one() + ris[i]) + g1 * ris[i];
     }
     let f_eval = f.partial_eval(ris).evals[0];
@@ -144,7 +146,9 @@ fn double_sumcheck_verifier<T: BinaryElem + Send + Sync>(
 ) -> bool {
     let mut h = claimed_sum;
     for (i, &(g0, g1, g2)) in transcript.iter().enumerate() {
-        if g0 + g1 != h { return false; }
+        if g0 + g1 != h {
+            return false;
+        }
         let gi = QuadraticPoly::from_evals_default(g0, g1, g2);
         h = gi.eval(ris[i]);
     }
@@ -177,11 +181,7 @@ pub struct SumcheckProverInstance<T: BinaryElem> {
 }
 
 impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
-    pub fn new(
-        f: MultiLinearPoly<T>,
-        b1: MultiLinearPoly<T>,
-        h1: T,
-    ) -> (Self, QuadraticEvals<T>) {
+    pub fn new(f: MultiLinearPoly<T>, b1: MultiLinearPoly<T>, h1: T) -> (Self, QuadraticEvals<T>) {
         let mut inst = Self {
             f,
             basis_polys: vec![b1],
@@ -200,7 +200,11 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         assert_eq!(s0 + s1, self.sum, "prover start: s0+s1 != claimed sum");
         self.running_quad = Some(QuadraticPoly::from_evals_default(s0, s1, s2));
         self.transcript.push((s0, s1, s2));
-        QuadraticEvals { e0: s0, e1: s1, e2: s2 }
+        QuadraticEvals {
+            e0: s0,
+            e1: s1,
+            e2: s2,
+        }
     }
 
     pub fn fold(&mut self, r: T) -> QuadraticEvals<T> {
@@ -215,7 +219,9 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         // halving rayon fork/join overhead and improving cache locality.
         if half >= 4096 {
             let f_ptr = self.f.evals.as_mut_ptr() as usize;
-            let bp_ptrs: Vec<usize> = self.basis_polys.iter_mut()
+            let bp_ptrs: Vec<usize> = self
+                .basis_polys
+                .iter_mut()
                 .map(|bp| bp.evals.as_mut_ptr() as usize)
                 .collect();
 
@@ -262,20 +268,24 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         let (s0, s1, s2) = self.eval_01x_product();
         self.running_quad = Some(QuadraticPoly::from_evals_default(s0, s1, s2));
         self.transcript.push((s0, s1, s2));
-        QuadraticEvals { e0: s0, e1: s1, e2: s2 }
+        QuadraticEvals {
+            e0: s0,
+            e1: s1,
+            e2: s2,
+        }
     }
 
-    pub fn introduce_new(
-        &mut self,
-        bi: MultiLinearPoly<T>,
-        h: T,
-    ) -> QuadraticEvals<T> {
+    pub fn introduce_new(&mut self, bi: MultiLinearPoly<T>, h: T) -> QuadraticEvals<T> {
         let (s0, s1, s2) = self.f.eval_013_product(&bi);
         assert_eq!(s0 + s1, h, "introduce_new: s0+s1 != h");
         self.pending_glue_quad = Some(QuadraticPoly::from_evals_default(s0, s1, s2));
         self.transcript.push((s0, s1, s2));
         self.to_be_glued = Some(bi);
-        QuadraticEvals { e0: s0, e1: s1, e2: s2 }
+        QuadraticEvals {
+            e0: s0,
+            e1: s1,
+            e2: s2,
+        }
     }
 
     pub fn glue(&mut self, alpha: T) {
@@ -290,7 +300,10 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         let combined = self.running_quad.as_ref().unwrap();
         self.sum = combined.a + combined.b;
 
-        let mut bp = self.to_be_glued.take().expect("glue called without introduce_new");
+        let mut bp = self
+            .to_be_glued
+            .take()
+            .expect("glue called without introduce_new");
         bp.scale_inplace(alpha);
         self.basis_polys.push(bp);
     }
@@ -298,7 +311,10 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
     /// Inner product of `f` with the running sum of the polynomial
     /// evaluations at a given point, used as an oracle query.
     pub fn inner_from_running(&self, b: &MultiLinearPoly<T>) -> T {
-        self.f.evals.iter().zip(b.evals.iter())
+        self.f
+            .evals
+            .iter()
+            .zip(b.evals.iter())
             .map(|(&fi, &bi)| fi * bi)
             .fold(T::zero(), |a, v| a + v)
     }
@@ -321,7 +337,9 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         let f_lo = &self.f.evals[..half];
         let f_hi = &self.f.evals[half..];
 
-        let bp_slices: Vec<(&[T], &[T])> = self.basis_polys.iter()
+        let bp_slices: Vec<(&[T], &[T])> = self
+            .basis_polys
+            .iter()
             .map(|bp| (&bp.evals[..half], &bp.evals[half..]))
             .collect();
 
@@ -352,7 +370,8 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
         };
 
         let (y1_lo, y1_hi, yinf_lo, yinf_hi) = if half >= 4096 {
-            (0..half).into_par_iter()
+            (0..half)
+                .into_par_iter()
                 .fold(
                     || (0u128, 0u128, 0u128, 0u128),
                     |(mut y1l, mut y1h, mut yil, mut yih), i| {
@@ -375,8 +394,9 @@ impl<T: BinaryElem + Send + Sync> SumcheckProverInstance<T> {
                 )
                 .reduce(
                     || (0u128, 0u128, 0u128, 0u128),
-                    |(a1l, a1h, ail, aih), (b1l, b1h, bil, bih)|
-                        (a1l ^ b1l, a1h ^ b1h, ail ^ bil, aih ^ bih),
+                    |(a1l, a1h, ail, aih), (b1l, b1h, bil, bih)| {
+                        (a1l ^ b1l, a1h ^ b1h, ail ^ bil, aih ^ bih)
+                    },
                 )
         } else {
             eval_inner(0..half)
@@ -448,11 +468,18 @@ impl<T: BinaryElem + Send + Sync> SumcheckVerifierInstance<T> {
         let (g0, g1, g2) = self.read_tr();
         assert_eq!(g0 + g1, self.sum, "verifier start: g0+g1 != sum");
         self.running_poly = Some(QuadraticPoly::from_evals_default(g0, g1, g2));
-        QuadraticEvals { e0: g0, e1: g1, e2: g2 }
+        QuadraticEvals {
+            e0: g0,
+            e1: g1,
+            e2: g2,
+        }
     }
 
     fn read_tr(&mut self) -> (T, T, T) {
-        assert!(self.tr_reader < self.transcript.len(), "transcript exhausted");
+        assert!(
+            self.tr_reader < self.transcript.len(),
+            "transcript exhausted"
+        );
         let entry = self.transcript[self.tr_reader];
         self.tr_reader += 1;
         entry
@@ -464,20 +491,24 @@ impl<T: BinaryElem + Send + Sync> SumcheckVerifierInstance<T> {
         let (g0, g1, g2) = self.read_tr();
         assert_eq!(g0 + g1, self.sum, "verifier fold: g0+g1 != sum");
         self.running_poly = Some(QuadraticPoly::from_evals_default(g0, g1, g2));
-        QuadraticEvals { e0: g0, e1: g1, e2: g2 }
+        QuadraticEvals {
+            e0: g0,
+            e1: g1,
+            e2: g2,
+        }
     }
 
-    pub fn introduce_new(
-        &mut self,
-        bi: MultiLinearPoly<T>,
-        h: T,
-    ) -> QuadraticEvals<T> {
+    pub fn introduce_new(&mut self, bi: MultiLinearPoly<T>, h: T) -> QuadraticEvals<T> {
         let (g0, g1, g2) = self.read_tr();
         assert_eq!(g0 + g1, h, "verifier introduce_new: g0+g1 != h");
         self.basis_ris_start.push(self.ris.len());
         self.basis_polys.push(bi);
         self.to_glue = Some(QuadraticPoly::from_evals_default(g0, g1, g2));
-        QuadraticEvals { e0: g0, e1: g1, e2: g2 }
+        QuadraticEvals {
+            e0: g0,
+            e1: g1,
+            e2: g2,
+        }
     }
 
     pub fn glue(&mut self, alpha: T) {
@@ -503,7 +534,9 @@ impl<T: BinaryElem + Send + Sync> SumcheckVerifierInstance<T> {
         self.sum = self.running_poly.as_ref().unwrap().eval(r);
         let basis_evals = self.evaluate_basis_polys_partially(r, f_partial_eval.len());
         assert_eq!(f_partial_eval.len(), basis_evals.len());
-        let inner: T = f_partial_eval.iter().zip(basis_evals.iter())
+        let inner: T = f_partial_eval
+            .iter()
+            .zip(basis_evals.iter())
             .map(|(&f, &b)| f * b)
             .fold(T::zero(), |a, v| a + v);
         inner == self.sum
@@ -520,9 +553,7 @@ impl<T: BinaryElem + Send + Sync> SumcheckVerifierInstance<T> {
             .evals[0];
         for i in 1..self.basis_polys.len() {
             let start = self.basis_ris_start[i];
-            let bi_eval = self.basis_polys[i]
-                .partial_eval(&self.ris[start..])
-                .evals[0];
+            let bi_eval = self.basis_polys[i].partial_eval(&self.ris[start..]).evals[0];
             acc = acc + self.separation_challenges[i - 1] * bi_eval;
         }
         acc
@@ -533,13 +564,15 @@ impl<T: BinaryElem + Send + Sync> SumcheckVerifierInstance<T> {
         let start0 = self.basis_ris_start[0];
         let mut acc = self.basis_polys[0]
             .partial_eval(&self.ris[start0..])
-            .evals.clone();
+            .evals
+            .clone();
         acc.truncate(k);
         for i in 1..self.basis_polys.len() {
             let start = self.basis_ris_start[i];
             let bi_partial = self.basis_polys[i]
                 .partial_eval(&self.ris[start..])
-                .evals.clone();
+                .evals
+                .clone();
             let alpha = self.separation_challenges[i - 1];
             for j in 0..k.min(acc.len()).min(bi_partial.len()) {
                 acc[j] = acc[j] + alpha * bi_partial[j];
@@ -619,11 +652,21 @@ mod tests {
         let g_evals: Vec<BinaryElem32> = (0..16).map(|_| rng.random()).collect();
         let f = MultiLinearPoly::new(f_evals);
         let g = MultiLinearPoly::new(g_evals);
-        let claimed_sum: BinaryElem32 = f.evals.iter().zip(g.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, v| a + v);
+        let claimed_sum: BinaryElem32 = f
+            .evals
+            .iter()
+            .zip(g.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, v| a + v);
 
         let (transcript, ris) = double_sumcheck_prover(&f, &g);
-        assert!(double_sumcheck_verifier(&f, &g, claimed_sum, &transcript, &ris));
+        assert!(double_sumcheck_verifier(
+            &f,
+            &g,
+            claimed_sum,
+            &transcript,
+            &ris
+        ));
     }
 
     #[test]
@@ -637,13 +680,16 @@ mod tests {
         let f = MultiLinearPoly::new(f_evals);
         let b1 = MultiLinearPoly::new(b1_evals);
 
-        let h1: BinaryElem32 = f.evals.iter().zip(b1.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, v| a + v);
+        let h1: BinaryElem32 = f
+            .evals
+            .iter()
+            .zip(b1.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, v| a + v);
 
         let (mut prover, _s1) = SumcheckProverInstance::new(f.clone(), b1.clone(), h1);
-        let (mut verifier, _g1) = SumcheckVerifierInstance::new(
-            b1.clone(), h1, prover.transcript.clone(),
-        );
+        let (mut verifier, _g1) =
+            SumcheckVerifierInstance::new(b1.clone(), h1, prover.transcript.clone());
 
         // Fold k-1 rounds.
         for _ in 0..(k - 1) {
@@ -678,13 +724,17 @@ mod tests {
         let f = MultiLinearPoly::new(f_evals);
         let b1 = MultiLinearPoly::new(b1_evals);
 
-        let h1: BinaryElem32 = f.evals.iter().zip(b1.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, v| a + v);
+        let h1: BinaryElem32 = f
+            .evals
+            .iter()
+            .zip(b1.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, v| a + v);
 
         // Pre-generate all randomness.
         let fold_ris: Vec<BinaryElem32> = (0..(k - 1)).map(|_| rng.random()).collect();
-        let b2_evals_template: Vec<BinaryElem32> = (0..(1 << (k - glue_at)))
-            .map(|_| rng.random()).collect();
+        let b2_evals_template: Vec<BinaryElem32> =
+            (0..(1 << (k - glue_at))).map(|_| rng.random()).collect();
         let alpha: BinaryElem32 = rng.random();
         let final_r: BinaryElem32 = rng.random();
 
@@ -703,9 +753,8 @@ mod tests {
         }
 
         // ---- Verifier phase (replay with same transcript) ----
-        let (mut verifier, _g1) = SumcheckVerifierInstance::new(
-            b1.clone(), h1, prover.transcript.clone(),
-        );
+        let (mut verifier, _g1) =
+            SumcheckVerifierInstance::new(b1.clone(), h1, prover.transcript.clone());
 
         for round in 0..(k - 1) {
             let _gi = verifier.fold(fold_ris[round]);
@@ -719,8 +768,10 @@ mod tests {
         let mut all_rs: Vec<BinaryElem32> = fold_ris.clone();
         all_rs.push(final_r);
         let f_eval = f.partial_eval(&all_rs).evals[0];
-        assert!(verifier.verify(final_r, f_eval),
-            "verifier rejected the transcript with glue!");
+        assert!(
+            verifier.verify(final_r, f_eval),
+            "verifier rejected the transcript with glue!"
+        );
     }
 
     /// Naive (unoptimized) reference implementation of the sumcheck round.
@@ -773,7 +824,10 @@ mod tests {
             let b_evals: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
             let f = MultiLinearPoly::new(f_evals);
             let b = MultiLinearPoly::new(b_evals);
-            let h: BinaryElem32 = f.evals.iter().zip(b.evals.iter())
+            let h: BinaryElem32 = f
+                .evals
+                .iter()
+                .zip(b.evals.iter())
                 .map(|(&fi, &bi)| fi * bi)
                 .fold(BinaryElem32::zero(), |a, v| a + v);
 
@@ -804,19 +858,35 @@ mod tests {
             }
 
             // Compare transcripts entry by entry
-            assert_eq!(opt_transcript.len(), naive_transcript.len(),
+            assert_eq!(
+                opt_transcript.len(),
+                naive_transcript.len(),
                 "transcript length mismatch at n=2^{}: opt={} naive={}",
-                log_n, opt_transcript.len(), naive_transcript.len());
+                log_n,
+                opt_transcript.len(),
+                naive_transcript.len()
+            );
 
-            for (round, (opt, naive)) in opt_transcript.iter()
-                .zip(naive_transcript.iter()).enumerate()
+            for (round, (opt, naive)) in opt_transcript
+                .iter()
+                .zip(naive_transcript.iter())
+                .enumerate()
             {
-                assert_eq!(opt.0, naive.0,
-                    "s0 mismatch at round {} (n=2^{})", round, log_n);
-                assert_eq!(opt.1, naive.1,
-                    "s1 mismatch at round {} (n=2^{})", round, log_n);
-                assert_eq!(opt.2, naive.2,
-                    "s2 mismatch at round {} (n=2^{})", round, log_n);
+                assert_eq!(
+                    opt.0, naive.0,
+                    "s0 mismatch at round {} (n=2^{})",
+                    round, log_n
+                );
+                assert_eq!(
+                    opt.1, naive.1,
+                    "s1 mismatch at round {} (n=2^{})",
+                    round, log_n
+                );
+                assert_eq!(
+                    opt.2, naive.2,
+                    "s2 mismatch at round {} (n=2^{})",
+                    round, log_n
+                );
             }
         }
     }
@@ -834,7 +904,10 @@ mod tests {
             let b_evals: Vec<BinaryElem128> = (0..n).map(|_| rng.random()).collect();
             let f = MultiLinearPoly::new(f_evals);
             let b = MultiLinearPoly::new(b_evals);
-            let h: BinaryElem128 = f.evals.iter().zip(b.evals.iter())
+            let h: BinaryElem128 = f
+                .evals
+                .iter()
+                .zip(b.evals.iter())
                 .map(|(&fi, &bi)| fi * bi)
                 .fold(BinaryElem128::zero(), |a, v| a + v);
 
@@ -860,18 +933,33 @@ mod tests {
                 naive_transcript.push((s0, s1, s2));
             }
 
-            assert_eq!(opt_transcript.len(), naive_transcript.len(),
-                "transcript length mismatch at n=2^{}", log_n);
+            assert_eq!(
+                opt_transcript.len(),
+                naive_transcript.len(),
+                "transcript length mismatch at n=2^{}",
+                log_n
+            );
 
-            for (round, (opt, naive)) in opt_transcript.iter()
-                .zip(naive_transcript.iter()).enumerate()
+            for (round, (opt, naive)) in opt_transcript
+                .iter()
+                .zip(naive_transcript.iter())
+                .enumerate()
             {
-                assert_eq!(opt.0, naive.0,
-                    "s0 mismatch at round {} (n=2^{}, GF(2^128))", round, log_n);
-                assert_eq!(opt.1, naive.1,
-                    "s1 mismatch at round {} (n=2^{}, GF(2^128))", round, log_n);
-                assert_eq!(opt.2, naive.2,
-                    "s2 mismatch at round {} (n=2^{}, GF(2^128))", round, log_n);
+                assert_eq!(
+                    opt.0, naive.0,
+                    "s0 mismatch at round {} (n=2^{}, GF(2^128))",
+                    round, log_n
+                );
+                assert_eq!(
+                    opt.1, naive.1,
+                    "s1 mismatch at round {} (n=2^{}, GF(2^128))",
+                    round, log_n
+                );
+                assert_eq!(
+                    opt.2, naive.2,
+                    "s2 mismatch at round {} (n=2^{}, GF(2^128))",
+                    round, log_n
+                );
             }
         }
     }
@@ -889,7 +977,10 @@ mod tests {
         let b_evals: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
         let f = MultiLinearPoly::new(f_evals);
         let b = MultiLinearPoly::new(b_evals);
-        let h: BinaryElem32 = f.evals.iter().zip(b.evals.iter())
+        let h: BinaryElem32 = f
+            .evals
+            .iter()
+            .zip(b.evals.iter())
             .map(|(&fi, &bi)| fi * bi)
             .fold(BinaryElem32::zero(), |a, v| a + v);
 
@@ -900,25 +991,35 @@ mod tests {
         }
 
         // Transcript should have exactly k entries: 1 from start + (k-1) from folds
-        assert_eq!(prover.transcript.len(), k,
-            "transcript should have {} entries, got {}", k, prover.transcript.len());
+        assert_eq!(
+            prover.transcript.len(),
+            k,
+            "transcript should have {} entries, got {}",
+            k,
+            prover.transcript.len()
+        );
 
         // Verifier should consume ALL transcript entries
-        let (mut verifier, _) = SumcheckVerifierInstance::new(
-            b.clone(), h, prover.transcript.clone(),
-        );
+        let (mut verifier, _) =
+            SumcheckVerifierInstance::new(b.clone(), h, prover.transcript.clone());
         for &ri in &fold_rs {
             verifier.fold(ri);
         }
-        assert_eq!(verifier.tr_reader, prover.transcript.len(),
+        assert_eq!(
+            verifier.tr_reader,
+            prover.transcript.len(),
             "verifier did not consume all transcript entries: read {} of {}",
-            verifier.tr_reader, prover.transcript.len());
+            verifier.tr_reader,
+            prover.transcript.len()
+        );
 
         // Final verify should succeed
         let final_r: BinaryElem32 = rng.random();
         let f_eval = f.partial_eval(&[&fold_rs[..], &[final_r]].concat()).evals[0];
-        assert!(verifier.verify(final_r, f_eval),
-            "final verification failed");
+        assert!(
+            verifier.verify(final_r, f_eval),
+            "final verification failed"
+        );
     }
 
     /// Test with glue that the transcript is complete and correct.
@@ -934,12 +1035,15 @@ mod tests {
         let b1_evals: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
         let f = MultiLinearPoly::new(f_evals);
         let b1 = MultiLinearPoly::new(b1_evals);
-        let h1: BinaryElem32 = f.evals.iter().zip(b1.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, v| a + v);
+        let h1: BinaryElem32 = f
+            .evals
+            .iter()
+            .zip(b1.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, v| a + v);
 
         let fold_rs: Vec<BinaryElem32> = (0..(k - 1)).map(|_| rng.random()).collect();
-        let b2_evals: Vec<BinaryElem32> = (0..(1 << (k - glue_at)))
-            .map(|_| rng.random()).collect();
+        let b2_evals: Vec<BinaryElem32> = (0..(1 << (k - glue_at))).map(|_| rng.random()).collect();
         let b2 = MultiLinearPoly::new(b2_evals);
         let alpha: BinaryElem32 = rng.random();
         let final_r: BinaryElem32 = rng.random();
@@ -958,14 +1062,17 @@ mod tests {
         // With glue: k folds + 1 introduce_new = k + 1 transcript entries
         // start(1) + folds(k-1) + introduce_new(1) = k + 1
         let expected_entries = k + 1;
-        assert_eq!(prover.transcript.len(), expected_entries,
+        assert_eq!(
+            prover.transcript.len(),
+            expected_entries,
             "transcript with glue should have {} entries, got {}",
-            expected_entries, prover.transcript.len());
+            expected_entries,
+            prover.transcript.len()
+        );
 
         // Verifier should consume ALL entries and verify
-        let (mut verifier, _) = SumcheckVerifierInstance::new(
-            b1.clone(), h1, prover.transcript.clone(),
-        );
+        let (mut verifier, _) =
+            SumcheckVerifierInstance::new(b1.clone(), h1, prover.transcript.clone());
         for round in 0..(k - 1) {
             verifier.fold(fold_rs[round]);
             if round + 1 == glue_at {
@@ -973,11 +1080,16 @@ mod tests {
                 verifier.glue(alpha);
             }
         }
-        assert_eq!(verifier.tr_reader, prover.transcript.len(),
-            "verifier did not consume all transcript entries with glue");
+        assert_eq!(
+            verifier.tr_reader,
+            prover.transcript.len(),
+            "verifier did not consume all transcript entries with glue"
+        );
 
         let f_eval = f.partial_eval(&[&fold_rs[..], &[final_r]].concat()).evals[0];
-        assert!(verifier.verify(final_r, f_eval),
-            "final verification with glue failed");
+        assert!(
+            verifier.verify(final_r, f_eval),
+            "final verification with glue failed"
+        );
     }
 }

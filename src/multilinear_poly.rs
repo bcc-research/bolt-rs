@@ -16,12 +16,18 @@ pub struct MultiLinearPoly<T: BinaryElem> {
 impl<T: BinaryElem + Send + Sync> MultiLinearPoly<T> {
     pub fn new(evals: Vec<T>) -> Self {
         let len = evals.len();
-        assert!(len.is_power_of_two(), "evals length must be a power of 2, got {}", len);
+        assert!(
+            len.is_power_of_two(),
+            "evals length must be a power of 2, got {}",
+            len
+        );
         let n = len.trailing_zeros() as usize;
         Self { evals, n }
     }
 
-    pub fn len(&self) -> usize { self.evals.len() }
+    pub fn len(&self) -> usize {
+        self.evals.len()
+    }
 
     pub fn sum(&self) -> T {
         self.evals.iter().copied().fold(T::zero(), |a, b| a + b)
@@ -158,8 +164,8 @@ where
     assert!(!rs.is_empty(), "need at least one challenge");
 
     // Fast path: BinaryElem32 → BinaryElem128 via tower RLC.
+    use crate::binary_fields::{BinaryElem128, BinaryElem32};
     use std::any::TypeId;
-    use crate::binary_fields::{BinaryElem32, BinaryElem128};
     if TypeId::of::<T>() == TypeId::of::<BinaryElem32>()
         && TypeId::of::<U>() == TypeId::of::<BinaryElem128>()
     {
@@ -167,9 +173,8 @@ where
         let evals_t: &[BinaryElem32] = unsafe {
             std::slice::from_raw_parts(evals.as_ptr() as *const BinaryElem32, evals.len())
         };
-        let rs_u: &[BinaryElem128] = unsafe {
-            std::slice::from_raw_parts(rs.as_ptr() as *const BinaryElem128, rs.len())
-        };
+        let rs_u: &[BinaryElem128] =
+            unsafe { std::slice::from_raw_parts(rs.as_ptr() as *const BinaryElem128, rs.len()) };
         let result_128 = crate::tower128::partial_eval_mixed_32_to_128(evals_t, rs_u);
         // SAFETY: U == BinaryElem128 here.
         let result_u: Vec<U> = unsafe {
@@ -207,11 +212,10 @@ where
     for &r in &rs[1..] {
         let new_n = n / 2;
         let (lo, hi) = buf[..n].split_at_mut(new_n);
-        lo.par_iter_mut().zip(hi.par_iter())
-            .for_each(|(l, &h)| {
-                let sum = *l + h;
-                *l = *l + r * sum;
-            });
+        lo.par_iter_mut().zip(hi.par_iter()).for_each(|(l, &h)| {
+            let sum = *l + h;
+            *l = *l + r * sum;
+        });
         n = new_n;
     }
     buf.truncate(n);
@@ -231,7 +235,7 @@ pub fn partial_eval_mixed_fused(
     evals: &[crate::binary_fields::BinaryElem32],
     rs: &[crate::binary_fields::BinaryElem128],
 ) -> MultiLinearPoly<crate::binary_fields::BinaryElem128> {
-    use crate::binary_fields::{BinaryElem, BinaryElem32, BinaryElem128, embed_byte_lut};
+    use crate::binary_fields::{embed_byte_lut, BinaryElem, BinaryElem128, BinaryElem32};
     assert!(!rs.is_empty(), "need at least one challenge");
     let half = evals.len() / 2;
     let r0 = rs[0];
@@ -251,31 +255,32 @@ pub fn partial_eval_mixed_fused(
     }
 
     // First fold via LUTs.
-    let mut buf: Vec<BinaryElem128> = (0..half).into_par_iter().map(|i| {
-        let a_bits = evals[i].to_u128() as u32;
-        let b_bits = evals[i + half].to_u128() as u32;
-        let result =
-              lut_a[0][(a_bits & 0xFF) as usize]
-            ^ lut_a[1][((a_bits >> 8) & 0xFF) as usize]
-            ^ lut_a[2][((a_bits >> 16) & 0xFF) as usize]
-            ^ lut_a[3][((a_bits >> 24) & 0xFF) as usize]
-            ^ lut_b[0][(b_bits & 0xFF) as usize]
-            ^ lut_b[1][((b_bits >> 8) & 0xFF) as usize]
-            ^ lut_b[2][((b_bits >> 16) & 0xFF) as usize]
-            ^ lut_b[3][((b_bits >> 24) & 0xFF) as usize];
-        BinaryElem128::from_u128(result)
-    }).collect();
+    let mut buf: Vec<BinaryElem128> = (0..half)
+        .into_par_iter()
+        .map(|i| {
+            let a_bits = evals[i].to_u128() as u32;
+            let b_bits = evals[i + half].to_u128() as u32;
+            let result = lut_a[0][(a_bits & 0xFF) as usize]
+                ^ lut_a[1][((a_bits >> 8) & 0xFF) as usize]
+                ^ lut_a[2][((a_bits >> 16) & 0xFF) as usize]
+                ^ lut_a[3][((a_bits >> 24) & 0xFF) as usize]
+                ^ lut_b[0][(b_bits & 0xFF) as usize]
+                ^ lut_b[1][((b_bits >> 8) & 0xFF) as usize]
+                ^ lut_b[2][((b_bits >> 16) & 0xFF) as usize]
+                ^ lut_b[3][((b_bits >> 24) & 0xFF) as usize];
+            BinaryElem128::from_u128(result)
+        })
+        .collect();
 
     // Subsequent folds: standard U×U arithmetic.
     let mut n = half;
     for &r in &rs[1..] {
         let new_n = n / 2;
         let (lo, hi) = buf[..n].split_at_mut(new_n);
-        lo.par_iter_mut().zip(hi.par_iter())
-            .for_each(|(l, &h)| {
-                let sum = *l + h;
-                *l = *l + r * sum;
-            });
+        lo.par_iter_mut().zip(hi.par_iter()).for_each(|(l, &h)| {
+            let sum = *l + h;
+            *l = *l + r * sum;
+        });
         n = new_n;
     }
     buf.truncate(n);
@@ -309,9 +314,15 @@ mod tests {
             BinaryElem32::from_u128(4),
         ]);
         let f0 = p.partial_eval_at_0();
-        assert_eq!(f0.evals, &[BinaryElem32::from_u128(1), BinaryElem32::from_u128(2)]);
+        assert_eq!(
+            f0.evals,
+            &[BinaryElem32::from_u128(1), BinaryElem32::from_u128(2)]
+        );
         let f1 = p.partial_eval_at_1();
-        assert_eq!(f1.evals, &[BinaryElem32::from_u128(3), BinaryElem32::from_u128(4)]);
+        assert_eq!(
+            f1.evals,
+            &[BinaryElem32::from_u128(3), BinaryElem32::from_u128(4)]
+        );
     }
 
     #[test]
@@ -353,20 +364,31 @@ mod tests {
 
         let f0 = f.partial_eval_at_0();
         let g0 = g.partial_eval_at_0();
-        let naive_s0: BinaryElem32 = f0.evals.iter().zip(g0.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, b| a + b);
+        let naive_s0: BinaryElem32 = f0
+            .evals
+            .iter()
+            .zip(g0.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, b| a + b);
         assert_eq!(s0, naive_s0);
 
         let f1 = f.partial_eval_at_1();
         let g1 = g.partial_eval_at_1();
-        let naive_s1: BinaryElem32 = f1.evals.iter().zip(g1.evals.iter())
-            .map(|(&a, &b)| a * b).fold(BinaryElem32::zero(), |a, b| a + b);
+        let naive_s1: BinaryElem32 = f1
+            .evals
+            .iter()
+            .zip(g1.evals.iter())
+            .map(|(&a, &b)| a * b)
+            .fold(BinaryElem32::zero(), |a, b| a + b);
         assert_eq!(s1, naive_s1);
 
         // s2 at x=3: f2[i] = 3*f1[i] + (1+3)*f0[i]
         let three = BinaryElem32::from_u128(3);
         let two = BinaryElem32::one() + three;
-        let naive_s2: BinaryElem32 = f0.evals.iter().zip(f1.evals.iter())
+        let naive_s2: BinaryElem32 = f0
+            .evals
+            .iter()
+            .zip(f1.evals.iter())
             .zip(g0.evals.iter().zip(g1.evals.iter()))
             .map(|((&f0i, &f1i), (&g0i, &g1i))| {
                 (three * f1i + two * f0i) * (three * g1i + two * g0i)
@@ -381,7 +403,10 @@ mod tests {
         let mut rng = rand::rng();
         let evals: Vec<BinaryElem32> = (0..8).map(|_| rng.random()).collect();
         let p = MultiLinearPoly::new(evals.clone());
-        let expected: BinaryElem32 = evals.iter().copied().fold(BinaryElem32::zero(), |a, b| a + b);
+        let expected: BinaryElem32 = evals
+            .iter()
+            .copied()
+            .fold(BinaryElem32::zero(), |a, b| a + b);
         assert_eq!(p.sum(), expected);
     }
 
@@ -395,10 +420,14 @@ mod tests {
             let evals: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
             for k in 1..=log_n {
                 let challenges: Vec<BinaryElem128> = (0..k).map(|_| rng.random()).collect();
-                let baseline = partial_eval_mixed::<BinaryElem32, BinaryElem128>(&evals, &challenges);
+                let baseline =
+                    partial_eval_mixed::<BinaryElem32, BinaryElem128>(&evals, &challenges);
                 let fused = partial_eval_mixed_fused(&evals, &challenges);
-                assert_eq!(baseline.evals, fused.evals,
-                    "mismatch at log_n={}, k={}", log_n, k);
+                assert_eq!(
+                    baseline.evals, fused.evals,
+                    "mismatch at log_n={}, k={}",
+                    log_n, k
+                );
             }
         }
     }

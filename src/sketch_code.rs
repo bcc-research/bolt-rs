@@ -3,10 +3,10 @@
 //! This module implements sketch codes which combine expander codes,
 //! Reed-Solomon codes, and Merkle trees.
 
-use crate::binary_fields::{BinaryElem, BinaryElem8, BinaryElem32};
+use crate::binary_fields::{BinaryElem, BinaryElem32, BinaryElem8};
 use crate::expander::ExpanderMatrix;
 use crate::matrix::ColMajorMatrix;
-use crate::merkle_tree::{MerkleTree, MerkleHasher, Sha256Hasher};
+use crate::merkle_tree::{MerkleHasher, MerkleTree, Sha256Hasher};
 use crate::reed_solomon::ReedSolomonEncoding;
 #[cfg(test)]
 use rand::distr::{Distribution, StandardUniform};
@@ -76,13 +76,15 @@ pub fn encode_poly_matrix_rs_with_params<T: BinaryElem + Send + Sync + 'static>(
     // Column-major layout: rows 0..15 of column C share one 64-byte cache line
     // (on x86; 32 rows on aarch64 with 128-byte lines).
     const ROW_GROUP: usize = 16;
-    let row_chunks: Vec<Vec<usize>> = (0..n_rows).collect::<Vec<_>>()
-        .chunks(ROW_GROUP).map(|c| c.to_vec()).collect();
+    let row_chunks: Vec<Vec<usize>> = (0..n_rows)
+        .collect::<Vec<_>>()
+        .chunks(ROW_GROUP)
+        .map(|c| c.to_vec())
+        .collect();
 
     row_chunks.into_par_iter().for_each(|rows| {
         let ptr = data_addr as *mut T;
-        let mut bufs: Vec<Vec<T>> = rows.iter()
-            .map(|_| vec![T::zero(); rs_block_len]).collect();
+        let mut bufs: Vec<Vec<T>> = rows.iter().map(|_| vec![T::zero(); rs_block_len]).collect();
 
         // Gather: columns first, rows second → cache-friendly
         for col in 0..num_constraints {
@@ -107,7 +109,9 @@ pub fn encode_poly_matrix_rs_with_params<T: BinaryElem + Send + Sync + 'static>(
         for col in 0..rs_block_len {
             let base = (msg_len + col) * n;
             for (i, &row) in rows.iter().enumerate() {
-                unsafe { *ptr.add(row + base) = bufs[i][col]; }
+                unsafe {
+                    *ptr.add(row + base) = bufs[i][col];
+                }
             }
         }
     });
@@ -193,7 +197,10 @@ pub fn encode_poly_matrix_opt_8(
 pub fn sketch_code_opt_8(
     m: usize,
     expander_compression: usize,
-) -> (ExpanderMatrix<BinaryElem8>, ReedSolomonEncoding<BinaryElem32>) {
+) -> (
+    ExpanderMatrix<BinaryElem8>,
+    ReedSolomonEncoding<BinaryElem32>,
+) {
     sketch_code_opt_8_with_degree(m, expander_compression, 8)
 }
 
@@ -202,7 +209,10 @@ pub fn sketch_code_opt_8_with_degree(
     m: usize,
     expander_compression: usize,
     d: usize,
-) -> (ExpanderMatrix<BinaryElem8>, ReedSolomonEncoding<BinaryElem32>) {
+) -> (
+    ExpanderMatrix<BinaryElem8>,
+    ReedSolomonEncoding<BinaryElem32>,
+) {
     let inv_rs_rate = 2;
     let syndrome_len = m / expander_compression;
 
@@ -272,8 +282,8 @@ pub use crate::matrix::poly_to_col_major_mat_transposed;
 mod tests {
     use super::*;
     use crate::binary_fields::BinaryElem32;
-    use rand::SeedableRng;
     use rand::rngs::StdRng;
+    use rand::SeedableRng;
 
     #[test]
     fn test_sketch_code_params() {
@@ -289,9 +299,7 @@ mod tests {
         let n = 4;
         let expander_compression = 4;
 
-        let poly: Vec<BinaryElem32> = (0..m * n)
-            .map(|i| BinaryElem32::from(i as u32))
-            .collect();
+        let poly: Vec<BinaryElem32> = (0..m * n).map(|i| BinaryElem32::from(i as u32)).collect();
 
         let mat = poly_to_col_major_mat(&poly, m, n, expander_compression);
 
@@ -316,9 +324,7 @@ mod tests {
 
         let (expander, rs) = sketch_code::<BinaryElem32>(m, expander_compression);
 
-        let poly: Vec<BinaryElem32> = (0..(m * n) as u32)
-            .map(BinaryElem32::from)
-            .collect();
+        let poly: Vec<BinaryElem32> = (0..(m * n) as u32).map(BinaryElem32::from).collect();
 
         let mut mat = poly_to_col_major_mat_transposed(&poly, m, n, expander_compression);
 
@@ -330,10 +336,7 @@ mod tests {
         // Verify original data (transposed): mat[i][j] = poly[i*m + j]
         for i in 0..n {
             for j in 0..m {
-                assert_eq!(
-                    mat.get(i, j),
-                    BinaryElem32::from((i * m + j) as u32)
-                );
+                assert_eq!(mat.get(i, j), BinaryElem32::from((i * m + j) as u32));
             }
         }
 
@@ -375,8 +378,10 @@ mod tests {
 
         for &seed in seeds {
             // Deterministic 8-bit expander + RS
-            let expander8 = ExpanderMatrix::<BinaryElem8>::new_with_seed(m, degree, degree * compression, seed);
-            let rs = ReedSolomonEncoding::<BinaryElem32>::new(syndrome_len, syndrome_len * inv_rs_rate);
+            let expander8 =
+                ExpanderMatrix::<BinaryElem8>::new_with_seed(m, degree, degree * compression, seed);
+            let rs =
+                ReedSolomonEncoding::<BinaryElem32>::new(syndrome_len, syndrome_len * inv_rs_rate);
 
             // Deterministic polynomial data
             let mut rng = StdRng::seed_from_u64(seed + 1);
@@ -385,7 +390,12 @@ mod tests {
             // --- Naive path ---
             let mut mat_naive = poly_to_col_major_mat_transposed(&poly, m, n, compression);
             expander8.encode_matrix_inner_product_naive::<BinaryElem32>(&mut mat_naive);
-            encode_poly_matrix_rs_with_params(&mut mat_naive, expander8.msg_len, expander8.num_constraints(), &rs);
+            encode_poly_matrix_rs_with_params(
+                &mut mat_naive,
+                expander8.msg_len,
+                expander8.num_constraints(),
+                &rs,
+            );
             let tree_naive = encode_poly_matrix_merkle(&mat_naive);
 
             // --- CPU-optimized 8-bit path ---
@@ -393,12 +403,16 @@ mod tests {
             let tree_opt = encode_poly_matrix_opt_8(&mut mat_opt, &expander8, &rs);
 
             assert_eq!(
-                mat_naive.as_slice(), mat_opt.as_slice(),
-                "seed {:#X}: Naive vs CPU-opt-8 matrix mismatch", seed
+                mat_naive.as_slice(),
+                mat_opt.as_slice(),
+                "seed {:#X}: Naive vs CPU-opt-8 matrix mismatch",
+                seed
             );
             assert_eq!(
-                tree_naive.root(), tree_opt.root(),
-                "seed {:#X}: Naive vs CPU-opt-8 Merkle root mismatch", seed
+                tree_naive.root(),
+                tree_opt.root(),
+                "seed {:#X}: Naive vs CPU-opt-8 Merkle root mismatch",
+                seed
             );
 
             // --- Metal path (macOS only) ---
@@ -412,16 +426,25 @@ mod tests {
 
                 let mut mat_metal = poly_to_col_major_mat_transposed(&poly, m, n, compression);
                 expander8.encode_matrix_inner_product_metal_8(&mut mat_metal, &ws, 4);
-                encode_poly_matrix_rs_with_params(&mut mat_metal, expander8.msg_len, num_constraints, &rs);
+                encode_poly_matrix_rs_with_params(
+                    &mut mat_metal,
+                    expander8.msg_len,
+                    num_constraints,
+                    &rs,
+                );
                 let tree_metal = encode_poly_matrix_merkle(&mat_metal);
 
                 assert_eq!(
-                    mat_naive.as_slice(), mat_metal.as_slice(),
-                    "seed {:#X}: Naive vs Metal matrix mismatch", seed
+                    mat_naive.as_slice(),
+                    mat_metal.as_slice(),
+                    "seed {:#X}: Naive vs Metal matrix mismatch",
+                    seed
                 );
                 assert_eq!(
-                    tree_naive.root(), tree_metal.root(),
-                    "seed {:#X}: Naive vs Metal Merkle root mismatch", seed
+                    tree_naive.root(),
+                    tree_metal.root(),
+                    "seed {:#X}: Naive vs Metal Merkle root mismatch",
+                    seed
                 );
             }
 
@@ -437,13 +460,15 @@ mod tests {
             for (i, prev_root) in prev_roots.iter().enumerate() {
                 assert_ne!(
                     &root, prev_root,
-                    "seed {:#X} produced same Merkle root as seed #{}", seed, i
+                    "seed {:#X} produced same Merkle root as seed #{}",
+                    seed, i
                 );
             }
             for (i, prev_fp) in prev_fingerprints.iter().enumerate() {
                 assert_ne!(
                     &fingerprint, prev_fp,
-                    "seed {:#X} produced same matrix fingerprint as seed #{}", seed, i
+                    "seed {:#X} produced same matrix fingerprint as seed #{}",
+                    seed, i
                 );
             }
 

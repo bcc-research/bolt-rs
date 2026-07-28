@@ -3,22 +3,18 @@
 //! in the same format as criterion eprintln lines (parsed by run_benchmarks.sh).
 
 use bolt_rs::binary_fields::{BinaryElem, BinaryElem32};
-use bolt_rs::extension_fields::{ConwayGf8, Gf2p32Direct};
-use bolt_rs::brakedown::{BrakedownParams, BrakedownEncoder};
+use bolt_rs::brakedown::{BrakedownEncoder, BrakedownParams};
 use bolt_rs::expander::ExpanderMatrix;
 use bolt_rs::extension_fields::get_isomorphism;
+use bolt_rs::extension_fields::{ConwayGf8, Gf2p32Direct};
 use bolt_rs::matrix::ColMajorMatrix;
 use bolt_rs::raa::raa_encode_auto;
 use bolt_rs::reed_solomon::ReedSolomonEncoding;
 use bolt_rs::sketch_code::{
-    encode_poly_matrix_merkle_with_hasher,
-    encode_poly_matrix_rs_with_params,
-    poly_to_col_major_mat_transposed,
-    sketch_code_opt_8,
+    encode_poly_matrix_merkle_with_hasher, encode_poly_matrix_rs_with_params,
+    poly_to_col_major_mat_transposed, sketch_code_opt_8,
 };
-use bolt_rs::{
-    Blake2bHasher, Blake2sHasher, Blake3Hasher, Keccak256Hasher, Sha256Hasher,
-};
+use bolt_rs::{Blake2bHasher, Blake2sHasher, Blake3Hasher, Keccak256Hasher, Sha256Hasher};
 use rand::RngExt;
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -42,7 +38,8 @@ fn sys_ram_gb() -> usize {
         if let Ok(s) = std::fs::read_to_string("/proc/meminfo") {
             for line in s.lines() {
                 if line.starts_with("MemTotal:") {
-                    let kb: u64 = line.split_whitespace()
+                    let kb: u64 = line
+                        .split_whitespace()
                         .nth(1)
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(0);
@@ -59,25 +56,31 @@ fn sys_ram_gb() -> usize {
 // =====================================================================
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HasherChoice { Sha256, Blake3, Blake2s, Blake2b, Keccak256 }
+pub enum HasherChoice {
+    Sha256,
+    Blake3,
+    Blake2s,
+    Blake2b,
+    Keccak256,
+}
 
 impl HasherChoice {
     fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "sha256" | "sha2" | "sha-256" | "sha-2" => Some(Self::Sha256),
-            "blake3"                                => Some(Self::Blake3),
-            "blake2s"                               => Some(Self::Blake2s),
-            "blake2b"                               => Some(Self::Blake2b),
-            "keccak" | "keccak256"                  => Some(Self::Keccak256),
-            _                                       => None,
+            "blake3" => Some(Self::Blake3),
+            "blake2s" => Some(Self::Blake2s),
+            "blake2b" => Some(Self::Blake2b),
+            "keccak" | "keccak256" => Some(Self::Keccak256),
+            _ => None,
         }
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Sha256    => "sha256",
-            Self::Blake3    => "blake3",
-            Self::Blake2s   => "blake2s",
-            Self::Blake2b   => "blake2b",
+            Self::Sha256 => "sha256",
+            Self::Blake3 => "blake3",
+            Self::Blake2s => "blake2s",
+            Self::Blake2b => "blake2b",
             Self::Keccak256 => "keccak256",
         }
     }
@@ -95,11 +98,21 @@ where
     T: bolt_rs::binary_fields::BinaryElem + Send + Sync,
 {
     match selected_hasher() {
-        HasherChoice::Sha256    => { let _t = encode_poly_matrix_merkle_with_hasher::<T, Sha256Hasher>(mat); }
-        HasherChoice::Blake3    => { let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake3Hasher>(mat); }
-        HasherChoice::Blake2s   => { let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake2sHasher>(mat); }
-        HasherChoice::Blake2b   => { let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake2bHasher>(mat); }
-        HasherChoice::Keccak256 => { let _t = encode_poly_matrix_merkle_with_hasher::<T, Keccak256Hasher>(mat); }
+        HasherChoice::Sha256 => {
+            let _t = encode_poly_matrix_merkle_with_hasher::<T, Sha256Hasher>(mat);
+        }
+        HasherChoice::Blake3 => {
+            let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake3Hasher>(mat);
+        }
+        HasherChoice::Blake2s => {
+            let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake2sHasher>(mat);
+        }
+        HasherChoice::Blake2b => {
+            let _t = encode_poly_matrix_merkle_with_hasher::<T, Blake2bHasher>(mat);
+        }
+        HasherChoice::Keccak256 => {
+            let _t = encode_poly_matrix_merkle_with_hasher::<T, Keccak256Hasher>(mat);
+        }
     }
 }
 
@@ -120,10 +133,10 @@ fn constraints_per_group() -> u32 {
 fn gpu_hash_kind_for(choice: HasherChoice) -> bolt_rs::metal_gpu::GpuHashKind {
     use bolt_rs::metal_gpu::GpuHashKind as K;
     match choice {
-        HasherChoice::Sha256    => K::Sha256,
-        HasherChoice::Blake3    => K::Blake3,
-        HasherChoice::Blake2s   => K::Blake2s,
-        HasherChoice::Blake2b   => K::Blake2b,
+        HasherChoice::Sha256 => K::Sha256,
+        HasherChoice::Blake3 => K::Blake3,
+        HasherChoice::Blake2s => K::Blake2s,
+        HasherChoice::Blake2b => K::Blake2b,
         HasherChoice::Keccak256 => K::Keccak256,
     }
 }
@@ -145,13 +158,17 @@ where
     use rayon::prelude::*;
     let nthreads = rayon::current_num_threads().max(1);
     let chunk_size = slice.len().div_ceil(nthreads);
-    if chunk_size == 0 { return; }
+    if chunk_size == 0 {
+        return;
+    }
     slice
         .par_chunks_mut(chunk_size)
         .enumerate()
         .for_each(|(chunk_idx, chunk)| {
             let mut rng = rand::rngs::StdRng::seed_from_u64(seed.wrapping_add(chunk_idx as u64));
-            for v in chunk.iter_mut() { *v = rng.random(); }
+            for v in chunk.iter_mut() {
+                *v = rng.random();
+            }
         });
 }
 
@@ -179,7 +196,9 @@ fn touch_pages_parallel<T: Send>(slice: &mut [T]) {
     // value as the stride so we don't accidentally skip a page on either.
     const PAGE: usize = 4096;
     let elem_size = std::mem::size_of::<T>();
-    if elem_size == 0 || slice.is_empty() { return; }
+    if elem_size == 0 || slice.is_empty() {
+        return;
+    }
     let nthreads = rayon::current_num_threads().max(1);
     let chunk_size = slice.len().div_ceil(nthreads);
     slice.par_chunks_mut(chunk_size).for_each(|chunk| {
@@ -212,10 +231,14 @@ fn touch_pages_parallel<T: Send>(slice: &mut [T]) {
 /// → `u32`) and `Gf2p32Direct` (`[u8; 4]`).
 unsafe fn alloc_zero_vec<T>(n: usize) -> Vec<T> {
     use std::alloc::{alloc_zeroed, Layout};
-    if n == 0 { return Vec::new(); }
+    if n == 0 {
+        return Vec::new();
+    }
     let layout = Layout::array::<T>(n).expect("layout");
     let ptr = alloc_zeroed(layout) as *mut T;
-    if ptr.is_null() { std::alloc::handle_alloc_error(layout); }
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
     Vec::from_raw_parts(ptr, n, n)
 }
 
@@ -235,7 +258,9 @@ fn random_permutation_parallel(n: usize, seed: u64) -> Vec<usize> {
         .enumerate()
         .for_each(|(t, slice)| {
             let mut rng = rand::rngs::StdRng::seed_from_u64(seed.wrapping_add(t as u64));
-            for entry in slice.iter_mut() { entry.0 = rng.random(); }
+            for entry in slice.iter_mut() {
+                entry.0 = rng.random();
+            }
         });
     paired.par_sort_unstable_by_key(|(k, _)| *k);
     paired.into_par_iter().map(|(_, i)| i).collect()
@@ -309,9 +334,7 @@ fn bench_bolt_gpuhash_sync() {
         make_mat,
         |mat| {
             expander.encode_matrix_inner_product_deferred_opt_8(mat);
-            encode_poly_matrix_rs_with_params(
-                mat, expander.msg_len, num_constraints, &rs,
-            );
+            encode_poly_matrix_rs_with_params(mat, expander.msg_len, num_constraints, &rs);
         },
         total_cols,
     );
@@ -349,9 +372,7 @@ fn bench_bolt_gpuhash_pipelined() {
         make_mat,
         |mat| {
             expander.encode_matrix_inner_product_deferred_opt_8(mat);
-            encode_poly_matrix_rs_with_params(
-                mat, expander.msg_len, num_constraints, &rs,
-            );
+            encode_poly_matrix_rs_with_params(mat, expander.msg_len, num_constraints, &rs);
         },
         expander.msg_len,
         block_len,
@@ -371,8 +392,10 @@ fn bench_bolt_gpuhash_pipelined() {
 // ---- bolt32 (with degree) ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt32_gpuhash_sync_with_degree(degree: usize) {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let right_degree = degree * compression;
     eprintln!("  [bolt32-gpuhash-sync d={degree}] m=2^{log_m} n=2^{log_n}");
@@ -388,7 +411,9 @@ fn bench_bolt32_gpuhash_sync_with_degree(degree: usize) {
     };
     let shape = format!("m=2^{} n=2^{} d={}", log_m, log_n, degree);
     run_cpu_encode_gpu_hash_sync_bench(
-        &format!("bolt32_d{}", degree), &shape, make_mat,
+        &format!("bolt32_d{}", degree),
+        &shape,
+        make_mat,
         |mat| {
             expander.encode_matrix_inner_product_deferred_32(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
@@ -398,8 +423,10 @@ fn bench_bolt32_gpuhash_sync_with_degree(degree: usize) {
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt32_gpuhash_pipelined_with_degree(degree: usize) {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let right_degree = degree * compression;
     eprintln!("  [bolt32-gpuhash-pipelined d={degree}] m=2^{log_m} n=2^{log_n}");
@@ -415,27 +442,42 @@ fn bench_bolt32_gpuhash_pipelined_with_degree(degree: usize) {
     };
     let shape = format!("m=2^{} n=2^{} d={}", log_m, log_n, degree);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        &format!("bolt32_d{}", degree), &shape, make_mat,
+        &format!("bolt32_d{}", degree),
+        &shape,
+        make_mat,
         |mat| {
             expander.encode_matrix_inner_product_deferred_32(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_sync()       { bench_bolt32_gpuhash_sync_with_degree(16); }
+fn bench_bolt32_gpuhash_sync() {
+    bench_bolt32_gpuhash_sync_with_degree(16);
+}
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_sync_d8()    { bench_bolt32_gpuhash_sync_with_degree(8);  }
+fn bench_bolt32_gpuhash_sync_d8() {
+    bench_bolt32_gpuhash_sync_with_degree(8);
+}
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_sync_d12()   { bench_bolt32_gpuhash_sync_with_degree(12); }
+fn bench_bolt32_gpuhash_sync_d12() {
+    bench_bolt32_gpuhash_sync_with_degree(12);
+}
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_pipelined()     { bench_bolt32_gpuhash_pipelined_with_degree(16); }
+fn bench_bolt32_gpuhash_pipelined() {
+    bench_bolt32_gpuhash_pipelined_with_degree(16);
+}
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_pipelined_d8()  { bench_bolt32_gpuhash_pipelined_with_degree(8);  }
+fn bench_bolt32_gpuhash_pipelined_d8() {
+    bench_bolt32_gpuhash_pipelined_with_degree(8);
+}
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_gpuhash_pipelined_d12() { bench_bolt32_gpuhash_pipelined_with_degree(12); }
+fn bench_bolt32_gpuhash_pipelined_d12() {
+    bench_bolt32_gpuhash_pipelined_with_degree(12);
+}
 
 // ---- interleaved RS ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
@@ -454,8 +496,12 @@ fn bench_interleaved_rs_gpuhash_sync() {
     };
     let shape = format!("msg=2^{} block=2^{} rows={}", log_msg, log_block, n_rows);
     run_cpu_encode_gpu_hash_sync_bench(
-        "interleaved_rs", &shape, make_mat,
-        |mat| { encode_poly_matrix_rs_with_params(mat, 0, msg_len, &rs); },
+        "interleaved_rs",
+        &shape,
+        make_mat,
+        |mat| {
+            encode_poly_matrix_rs_with_params(mat, 0, msg_len, &rs);
+        },
         block_len,
     );
 }
@@ -475,15 +521,25 @@ fn bench_interleaved_rs_gpuhash_pipelined() {
     };
     let shape = format!("msg=2^{} block=2^{} rows={}", log_msg, log_block, n_rows);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "interleaved_rs", &shape, make_mat,
-        |mat| { encode_poly_matrix_rs_with_params(mat, 0, msg_len, &rs); },
-        msg_len, block_len - msg_len,
+        "interleaved_rs",
+        &shape,
+        make_mat,
+        |mat| {
+            encode_poly_matrix_rs_with_params(mat, 0, msg_len, &rs);
+        },
+        msg_len,
+        block_len - msg_len,
     );
 }
 
 // ---- brakedown ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_brakedown_gpuhash_sync(log_n: usize, log_m: usize, params: &BrakedownParams, delta_label: &str) {
+fn bench_brakedown_gpuhash_sync(
+    log_n: usize,
+    log_m: usize,
+    params: &BrakedownParams,
+    delta_label: &str,
+) {
     let nrows: usize = 1 << log_n;
     let msg_len: usize = 1 << log_m;
     eprintln!("  [brakedown-gpuhash-sync {delta_label}] n=2^{log_n} m=2^{log_m}");
@@ -496,13 +552,22 @@ fn bench_brakedown_gpuhash_sync(log_n: usize, log_m: usize, params: &BrakedownPa
     };
     let shape = format!("n=2^{} m=2^{} {}", log_n, log_m, delta_label);
     run_cpu_encode_gpu_hash_sync_bench(
-        "brakedown", &shape, make_mat,
-        |mat| { encoder.encode(mat); },
+        "brakedown",
+        &shape,
+        make_mat,
+        |mat| {
+            encoder.encode(mat);
+        },
         cw_len,
     );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_brakedown_gpuhash_pipelined(log_n: usize, log_m: usize, params: &BrakedownParams, delta_label: &str) {
+fn bench_brakedown_gpuhash_pipelined(
+    log_n: usize,
+    log_m: usize,
+    params: &BrakedownParams,
+    delta_label: &str,
+) {
     let nrows: usize = 1 << log_n;
     let msg_len: usize = 1 << log_m;
     eprintln!("  [brakedown-gpuhash-pipelined {delta_label}] n=2^{log_n} m=2^{log_m}");
@@ -515,17 +580,24 @@ fn bench_brakedown_gpuhash_pipelined(log_n: usize, log_m: usize, params: &Braked
     };
     let shape = format!("n=2^{} m=2^{} {}", log_n, log_m, delta_label);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "brakedown", &shape, make_mat,
-        |mat| { encoder.encode(mat); },
-        msg_len, cw_len - msg_len,
+        "brakedown",
+        &shape,
+        make_mat,
+        |mat| {
+            encoder.encode(mat);
+        },
+        msg_len,
+        cw_len - msg_len,
     );
 }
 
 // ---- bolt-direct (Conway expander + Gf2p32Direct RS, no iso) ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_direct_gpuhash_sync() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
@@ -543,7 +615,9 @@ fn bench_bolt_direct_gpuhash_sync() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_sync_bench(
-        "bolt_direct", &shape, make_mat,
+        "bolt_direct",
+        &shape,
+        make_mat,
         |mat| {
             expander.encode_matrix_conway(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
@@ -553,8 +627,10 @@ fn bench_bolt_direct_gpuhash_sync() {
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_direct_gpuhash_pipelined() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
@@ -572,29 +648,33 @@ fn bench_bolt_direct_gpuhash_pipelined() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "bolt_direct", &shape, make_mat,
+        "bolt_direct",
+        &shape,
+        make_mat,
         |mat| {
             expander.encode_matrix_conway(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 // ---- bolt-preprocess (preprocessed GF(2^8) expander + BinaryElem32 RS) ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_preprocess_gpuhash_sync() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
     eprintln!("  [bolt-preprocess-gpuhash-sync] m=2^{log_m} n=2^{log_n}");
     let iso = get_isomorphism();
     let expander_conway = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-    let expander_bf32 = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander_bf32 =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let num_constraints = expander_bf32.num_constraints();
     let rs_block_len = num_constraints * 2;
     let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, rs_block_len);
@@ -606,7 +686,9 @@ fn bench_bolt_preprocess_gpuhash_sync() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_sync_bench(
-        "bolt_preprocess", &shape, make_mat,
+        "bolt_preprocess",
+        &shape,
+        make_mat,
         |mat| {
             expander_bf32.encode_matrix_inner_product_deferred_32(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
@@ -616,17 +698,18 @@ fn bench_bolt_preprocess_gpuhash_sync() {
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_preprocess_gpuhash_pipelined() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
     eprintln!("  [bolt-preprocess-gpuhash-pipelined] m=2^{log_m} n=2^{log_n}");
     let iso = get_isomorphism();
     let expander_conway = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-    let expander_bf32 = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander_bf32 =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let num_constraints = expander_bf32.num_constraints();
     let rs_block_len = num_constraints * 2;
     let rs = ReedSolomonEncoding::<BinaryElem32>::new(num_constraints, rs_block_len);
@@ -638,20 +721,25 @@ fn bench_bolt_preprocess_gpuhash_pipelined() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "bolt_preprocess", &shape, make_mat,
+        "bolt_preprocess",
+        &shape,
+        make_mat,
         |mat| {
             expander_bf32.encode_matrix_inner_product_deferred_32(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 // ---- bolt-xor (GF(2) / XOR-only expander + BinaryElem32 RS) ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_xor_gpuhash_sync() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
@@ -669,7 +757,9 @@ fn bench_bolt_xor_gpuhash_sync() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_sync_bench(
-        "bolt_xor", &shape, make_mat,
+        "bolt_xor",
+        &shape,
+        make_mat,
         |mat| {
             expander_xor.encode_matrix_xor_only(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
@@ -679,8 +769,10 @@ fn bench_bolt_xor_gpuhash_sync() {
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_xor_gpuhash_pipelined() {
-    let log_m = 23; let m: usize = 1 << log_m;
-    let log_n = 7;  let n: usize = 1 << log_n;
+    let log_m = 23;
+    let m: usize = 1 << log_m;
+    let log_n = 7;
+    let n: usize = 1 << log_n;
     let compression = 8;
     let degree = 8;
     let right_degree = degree * compression;
@@ -698,20 +790,25 @@ fn bench_bolt_xor_gpuhash_pipelined() {
     };
     let shape = format!("m=2^{} n=2^{}", log_m, log_n);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "bolt_xor", &shape, make_mat,
+        "bolt_xor",
+        &shape,
+        make_mat,
         |mat| {
             expander_xor.encode_matrix_xor_only(mat);
             encode_poly_matrix_rs_with_params(mat, m, num_constraints, &rs);
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 // ---- RAA big gpuhash (needs ~16-33 GiB) ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_raa_gpuhash_sync() {
-    let log_m = 7; let m: usize = 1 << log_m;
-    let log_n = 23; let msg_n: usize = 1 << log_n;
+    let log_m = 7;
+    let m: usize = 1 << log_m;
+    let log_n = 23;
+    let msg_n: usize = 1 << log_n;
     let q = 4;
     eprintln!("  [raa-gpuhash-sync] m=2^{log_m} n=2^{log_n} q={q}");
     let n = msg_n * q;
@@ -725,15 +822,21 @@ fn bench_raa_gpuhash_sync() {
     };
     let shape = format!("m=2^{} n=2^{} q={}", log_m, log_n, q);
     run_cpu_encode_gpu_hash_sync_bench(
-        "raa", &shape, make_mat,
-        |mat| { raa_encode_auto(mat, msg_n, q, &pi1, &pi2); },
+        "raa",
+        &shape,
+        make_mat,
+        |mat| {
+            raa_encode_auto(mat, msg_n, q, &pi1, &pi2);
+        },
         total_cols,
     );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_raa_gpuhash_pipelined() {
-    let log_m = 7; let m: usize = 1 << log_m;
-    let log_n = 23; let msg_n: usize = 1 << log_n;
+    let log_m = 7;
+    let m: usize = 1 << log_m;
+    let log_n = 23;
+    let msg_n: usize = 1 << log_n;
     let q = 4;
     eprintln!("  [raa-gpuhash-pipelined] m=2^{log_m} n=2^{log_n} q={q}");
     let n = msg_n * q;
@@ -747,17 +850,24 @@ fn bench_raa_gpuhash_pipelined() {
     };
     let shape = format!("m=2^{} n=2^{} q={}", log_m, log_n, q);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "raa", &shape, make_mat,
-        |mat| { raa_encode_auto(mat, msg_n, q, &pi1, &pi2); },
-        msg_n, total_cols - msg_n,
+        "raa",
+        &shape,
+        make_mat,
+        |mat| {
+            raa_encode_auto(mat, msg_n, q, &pi1, &pi2);
+        },
+        msg_n,
+        total_cols - msg_n,
     );
 }
 
 // ---- RAA small gpuhash ----
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_raa_small_gpuhash_sync() {
-    let log_m = 7; let m: usize = 1 << log_m;
-    let log_n = 22; let msg_n: usize = 1 << log_n;
+    let log_m = 7;
+    let m: usize = 1 << log_m;
+    let log_n = 22;
+    let msg_n: usize = 1 << log_n;
     let q = 4;
     eprintln!("  [raa-small-gpuhash-sync] m=2^{log_m} n=2^{log_n} q={q}");
     let n = msg_n * q;
@@ -771,15 +881,21 @@ fn bench_raa_small_gpuhash_sync() {
     };
     let shape = format!("m=2^{} n=2^{} q={}", log_m, log_n, q);
     run_cpu_encode_gpu_hash_sync_bench(
-        "raa", &shape, make_mat,
-        |mat| { raa_encode_auto(mat, msg_n, q, &pi1, &pi2); },
+        "raa",
+        &shape,
+        make_mat,
+        |mat| {
+            raa_encode_auto(mat, msg_n, q, &pi1, &pi2);
+        },
         total_cols,
     );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_raa_small_gpuhash_pipelined() {
-    let log_m = 7; let m: usize = 1 << log_m;
-    let log_n = 22; let msg_n: usize = 1 << log_n;
+    let log_m = 7;
+    let m: usize = 1 << log_m;
+    let log_n = 22;
+    let msg_n: usize = 1 << log_n;
     let q = 4;
     eprintln!("  [raa-small-gpuhash-pipelined] m=2^{log_m} n=2^{log_n} q={q}");
     let n = msg_n * q;
@@ -793,9 +909,14 @@ fn bench_raa_small_gpuhash_pipelined() {
     };
     let shape = format!("m=2^{} n=2^{} q={}", log_m, log_n, q);
     run_cpu_encode_gpu_hash_pipelined_bench(
-        "raa", &shape, make_mat,
-        |mat| { raa_encode_auto(mat, msg_n, q, &pi1, &pi2); },
-        msg_n, total_cols - msg_n,
+        "raa",
+        &shape,
+        make_mat,
+        |mat| {
+            raa_encode_auto(mat, msg_n, q, &pi1, &pi2);
+        },
+        msg_n,
+        total_cols - msg_n,
     );
 }
 
@@ -870,11 +991,21 @@ fn run_cpu_encode_gpu_hash_sync_bench<T, MakeMat, EncodeAll>(
     // because the node-combine step still uses the CPU MerkleHasher.
     let t_a = Instant::now();
     match selected_hasher() {
-        HasherChoice::Sha256 => { let _t = MerkleTree::<Sha256Hasher>::build_odd_from_hashes(leaf_hashes, total_cols); }
-        HasherChoice::Blake3 => { let _t = MerkleTree::<Blake3Hasher>::build_odd_from_hashes(leaf_hashes, total_cols); }
-        HasherChoice::Blake2s => { let _t = MerkleTree::<Blake2sHasher>::build_odd_from_hashes(leaf_hashes, total_cols); }
-        HasherChoice::Blake2b => { let _t = MerkleTree::<Blake2bHasher>::build_odd_from_hashes(leaf_hashes, total_cols); }
-        HasherChoice::Keccak256 => { let _t = MerkleTree::<Keccak256Hasher>::build_odd_from_hashes(leaf_hashes, total_cols); }
+        HasherChoice::Sha256 => {
+            let _t = MerkleTree::<Sha256Hasher>::build_odd_from_hashes(leaf_hashes, total_cols);
+        }
+        HasherChoice::Blake3 => {
+            let _t = MerkleTree::<Blake3Hasher>::build_odd_from_hashes(leaf_hashes, total_cols);
+        }
+        HasherChoice::Blake2s => {
+            let _t = MerkleTree::<Blake2sHasher>::build_odd_from_hashes(leaf_hashes, total_cols);
+        }
+        HasherChoice::Blake2b => {
+            let _t = MerkleTree::<Blake2bHasher>::build_odd_from_hashes(leaf_hashes, total_cols);
+        }
+        HasherChoice::Keccak256 => {
+            let _t = MerkleTree::<Keccak256Hasher>::build_odd_from_hashes(leaf_hashes, total_cols);
+        }
     }
     let t_build = t_a.elapsed();
 
@@ -882,8 +1013,15 @@ fn run_cpu_encode_gpu_hash_sync_bench<T, MakeMat, EncodeAll>(
     eprintln!(
         "[{}_gpuhash_sync{}] encode: {:.2?}  gpu_hash: {:.2?}  build: {:.2?}  total: {:.2?}",
         label,
-        if shape.is_empty() { String::new() } else { format!(" shape={}", shape) },
-        t_encode, t_gpu_hash, t_build, t_total,
+        if shape.is_empty() {
+            String::new()
+        } else {
+            format!(" shape={}", shape)
+        },
+        t_encode,
+        t_gpu_hash,
+        t_build,
+        t_total,
     );
 }
 
@@ -938,23 +1076,32 @@ fn run_cpu_encode_gpu_hash_pipelined_bench<T, MakeMat, EncodeAll>(
     let (leaf_hashes_msg, t_msg_hash) = hash_thread.join().expect("gpu hash thread");
 
     // Parity cols weren't ready during the parallel section — hash them now.
-    let parity_base = unsafe {
-        (mat.as_slice().as_ptr() as *const u8).add(msg_cols * col_byte_len)
-    };
+    let parity_base =
+        unsafe { (mat.as_slice().as_ptr() as *const u8).add(msg_cols * col_byte_len) };
     let t_a = Instant::now();
-    let leaf_hashes_parity = MetalContext::get()
-        .hash_columns_gpu(kind, parity_base, parity_cols, col_byte_len);
+    let leaf_hashes_parity =
+        MetalContext::get().hash_columns_gpu(kind, parity_base, parity_cols, col_byte_len);
     let t_parity_hash = t_a.elapsed();
 
     let t_a = Instant::now();
     let mut all_hashes = leaf_hashes_msg;
     all_hashes.extend_from_slice(&leaf_hashes_parity);
     match selected_hasher() {
-        HasherChoice::Sha256 => { let _t = MerkleTree::<Sha256Hasher>::build_odd_from_hashes(all_hashes, total_cols); }
-        HasherChoice::Blake3 => { let _t = MerkleTree::<Blake3Hasher>::build_odd_from_hashes(all_hashes, total_cols); }
-        HasherChoice::Blake2s => { let _t = MerkleTree::<Blake2sHasher>::build_odd_from_hashes(all_hashes, total_cols); }
-        HasherChoice::Blake2b => { let _t = MerkleTree::<Blake2bHasher>::build_odd_from_hashes(all_hashes, total_cols); }
-        HasherChoice::Keccak256 => { let _t = MerkleTree::<Keccak256Hasher>::build_odd_from_hashes(all_hashes, total_cols); }
+        HasherChoice::Sha256 => {
+            let _t = MerkleTree::<Sha256Hasher>::build_odd_from_hashes(all_hashes, total_cols);
+        }
+        HasherChoice::Blake3 => {
+            let _t = MerkleTree::<Blake3Hasher>::build_odd_from_hashes(all_hashes, total_cols);
+        }
+        HasherChoice::Blake2s => {
+            let _t = MerkleTree::<Blake2sHasher>::build_odd_from_hashes(all_hashes, total_cols);
+        }
+        HasherChoice::Blake2b => {
+            let _t = MerkleTree::<Blake2bHasher>::build_odd_from_hashes(all_hashes, total_cols);
+        }
+        HasherChoice::Keccak256 => {
+            let _t = MerkleTree::<Keccak256Hasher>::build_odd_from_hashes(all_hashes, total_cols);
+        }
     }
     let t_build = t_a.elapsed();
 
@@ -985,15 +1132,45 @@ fn run_within_commit_pipelined_bench_selected<MakeMat, EncodeAll>(
     let ea = &encode_all;
     match selected_hasher() {
         HasherChoice::Sha256 => run_within_commit_pipelined_bench::<Sha256Hasher, _, _>(
-            label, shape, mm, ea, msg_cols, parity_cols),
+            label,
+            shape,
+            mm,
+            ea,
+            msg_cols,
+            parity_cols,
+        ),
         HasherChoice::Blake3 => run_within_commit_pipelined_bench::<Blake3Hasher, _, _>(
-            label, shape, mm, ea, msg_cols, parity_cols),
+            label,
+            shape,
+            mm,
+            ea,
+            msg_cols,
+            parity_cols,
+        ),
         HasherChoice::Blake2s => run_within_commit_pipelined_bench::<Blake2sHasher, _, _>(
-            label, shape, mm, ea, msg_cols, parity_cols),
+            label,
+            shape,
+            mm,
+            ea,
+            msg_cols,
+            parity_cols,
+        ),
         HasherChoice::Blake2b => run_within_commit_pipelined_bench::<Blake2bHasher, _, _>(
-            label, shape, mm, ea, msg_cols, parity_cols),
+            label,
+            shape,
+            mm,
+            ea,
+            msg_cols,
+            parity_cols,
+        ),
         HasherChoice::Keccak256 => run_within_commit_pipelined_bench::<Keccak256Hasher, _, _>(
-            label, shape, mm, ea, msg_cols, parity_cols),
+            label,
+            shape,
+            mm,
+            ea,
+            msg_cols,
+            parity_cols,
+        ),
     }
 }
 
@@ -1034,16 +1211,13 @@ fn run_within_commit_pipelined_bench<H, MakeMat, EncodeAll>(
         // comparable with the pipelined run.
         let base = mat.as_slice().as_ptr() as *const u8;
         let t_a = Instant::now();
-        let leaf_hashes_msg = MerkleTree::<H>::hash_columns(
-            base, msg_cols, col_byte_len,
-        );
+        let leaf_hashes_msg = MerkleTree::<H>::hash_columns(base, msg_cols, col_byte_len);
         let t_msg_hash = t_a.elapsed();
 
         let parity_base = unsafe { base.add(msg_cols * col_byte_len) };
         let t_a = Instant::now();
-        let leaf_hashes_parity = MerkleTree::<H>::hash_columns(
-            parity_base, parity_cols, col_byte_len,
-        );
+        let leaf_hashes_parity =
+            MerkleTree::<H>::hash_columns(parity_base, parity_cols, col_byte_len);
         let t_parity_hash = t_a.elapsed();
 
         let t_a = Instant::now();
@@ -1053,7 +1227,14 @@ fn run_within_commit_pipelined_bench<H, MakeMat, EncodeAll>(
         let t_build = t_a.elapsed();
 
         let elapsed = t0.elapsed();
-        (elapsed, t_encode, t_msg_hash, t_parity_hash, t_build, tree.root().expect("non-empty tree"))
+        (
+            elapsed,
+            t_encode,
+            t_msg_hash,
+            t_parity_hash,
+            t_build,
+            tree.root().expect("non-empty tree"),
+        )
     };
     eprintln!(
         "  [{} sequential] encode: {:.2?}  msg_hash: {:.2?}  parity_hash: {:.2?}  build: {:.2?}  total: {:.2?}",
@@ -1081,9 +1262,7 @@ fn run_within_commit_pipelined_bench<H, MakeMat, EncodeAll>(
         let merkle_thread = std::thread::spawn(move || {
             let base = msg_base_addr as *const u8;
             let t_a = Instant::now();
-            let hashes = MerkleTree::<H>::hash_columns(
-                base, msg_cols, col_byte_len,
-            );
+            let hashes = MerkleTree::<H>::hash_columns(base, msg_cols, col_byte_len);
             (hashes, t_a.elapsed())
         });
 
@@ -1093,11 +1272,11 @@ fn run_within_commit_pipelined_bench<H, MakeMat, EncodeAll>(
 
         let (leaf_hashes_msg, t_msg_hash) = merkle_thread.join().expect("merkle thread");
 
-        let parity_base = unsafe { (mat.as_slice().as_ptr() as *const u8).add(msg_cols * col_byte_len) };
+        let parity_base =
+            unsafe { (mat.as_slice().as_ptr() as *const u8).add(msg_cols * col_byte_len) };
         let t_a = Instant::now();
-        let leaf_hashes_parity = MerkleTree::<H>::hash_columns(
-            parity_base, parity_cols, col_byte_len,
-        );
+        let leaf_hashes_parity =
+            MerkleTree::<H>::hash_columns(parity_base, parity_cols, col_byte_len);
         let t_parity_hash = t_a.elapsed();
 
         let t_a = Instant::now();
@@ -1107,7 +1286,14 @@ fn run_within_commit_pipelined_bench<H, MakeMat, EncodeAll>(
         let t_build = t_a.elapsed();
 
         let elapsed = t0.elapsed();
-        (elapsed, t_encode, t_msg_hash, t_parity_hash, t_build, tree.root().expect("non-empty tree"))
+        (
+            elapsed,
+            t_encode,
+            t_msg_hash,
+            t_parity_hash,
+            t_build,
+            tree.root().expect("non-empty tree"),
+        )
     };
     eprintln!(
         "  [{} pipelined ] encode‖msg_hash: gpu={:.2?}, cpu={:.2?}  parity_hash: {:.2?}  build: {:.2?}  total: {:.2?}",
@@ -1150,7 +1336,13 @@ fn bench_bolt_metal_pipelined() {
     let nibble_lut = bolt_rs::metal_gpu::build_nibble_lut_8();
     let csr = bolt_rs::metal_gpu::CsrConstraints8::from_expander(&expander);
     let ctx = bolt_rs::metal_gpu::MetalContext::get();
-    let ws = ctx.prepare_workspace_8(&csr, &nibble_lut, n as u32, num_constraints, constraints_per_group());
+    let ws = ctx.prepare_workspace_8(
+        &csr,
+        &nibble_lut,
+        n as u32,
+        num_constraints,
+        constraints_per_group(),
+    );
     let _ = degree;
 
     let make_mat = |seed: u64| {
@@ -1167,11 +1359,16 @@ fn bench_bolt_metal_pipelined() {
         |mat| {
             expander.encode_matrix_inner_product_metal_8(mat, &ws, constraints_per_group());
             ctx.fft_rs_encode_matrix(
-                mat, rs.twiddles(), rs.pis(),
-                expander.msg_len, num_constraints, block_len,
+                mat,
+                rs.twiddles(),
+                rs.pis(),
+                expander.msg_len,
+                num_constraints,
+                block_len,
             );
         },
-        expander.msg_len, block_len,
+        expander.msg_len,
+        block_len,
     );
 }
 
@@ -1184,7 +1381,9 @@ fn bench_bolt32_metal_pipelined_with_degree(degree: usize) {
     let compression = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt32 metal pipelined d={degree}] m=2^{log_m} n=2^{log_n} (within-commit pipelining)");
+    eprintln!(
+        "  [bolt32 metal pipelined d={degree}] m=2^{log_m} n=2^{log_n} (within-commit pipelining)"
+    );
     let expander = ExpanderMatrix::<BinaryElem32>::new(m, degree, right_degree);
     let num_constraints = expander.num_constraints();
     let rs_block_len = num_constraints * 2;
@@ -1207,20 +1406,34 @@ fn bench_bolt32_metal_pipelined_with_degree(degree: usize) {
         make_mat,
         |mat| {
             expander.encode_matrix_inner_product_metal_32(mat, &ws, constraints_per_group());
-            ctx.fft_rs_encode_matrix(mat, rs.twiddles(), rs.pis(), m, num_constraints, rs_block_len);
+            ctx.fft_rs_encode_matrix(
+                mat,
+                rs.twiddles(),
+                rs.pis(),
+                m,
+                num_constraints,
+                rs_block_len,
+            );
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal_pipelined() { bench_bolt32_metal_pipelined_with_degree(16); }
+fn bench_bolt32_metal_pipelined() {
+    bench_bolt32_metal_pipelined_with_degree(16);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal_pipelined_d8() { bench_bolt32_metal_pipelined_with_degree(8); }
+fn bench_bolt32_metal_pipelined_d8() {
+    bench_bolt32_metal_pipelined_with_degree(8);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal_pipelined_d12() { bench_bolt32_metal_pipelined_with_degree(12); }
+fn bench_bolt32_metal_pipelined_d12() {
+    bench_bolt32_metal_pipelined_with_degree(12);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_xor_metal_pipelined() {
@@ -1255,9 +1468,17 @@ fn bench_bolt_xor_metal_pipelined() {
         make_mat,
         |mat| {
             expander.encode_matrix_inner_product_metal_xor(mat, &ws, constraints_per_group());
-            ctx.fft_rs_encode_matrix(mat, rs.twiddles(), rs.pis(), m, num_constraints, rs_block_len);
+            ctx.fft_rs_encode_matrix(
+                mat,
+                rs.twiddles(),
+                rs.pis(),
+                m,
+                num_constraints,
+                rs_block_len,
+            );
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
@@ -1271,12 +1492,13 @@ fn bench_bolt_preprocess_metal_pipelined() {
     let degree = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt-preprocess metal pipelined] m=2^{log_m} n=2^{log_n} (within-commit pipelining)");
+    eprintln!(
+        "  [bolt-preprocess metal pipelined] m=2^{log_m} n=2^{log_n} (within-commit pipelining)"
+    );
     let iso = get_isomorphism();
     let expander_conway = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-    let expander = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let num_constraints = expander.num_constraints();
     let rs_block_len = num_constraints * 2;
     let total_cols = m + rs_block_len;
@@ -1297,14 +1519,27 @@ fn bench_bolt_preprocess_metal_pipelined() {
         make_mat,
         |mat| {
             expander.encode_matrix_inner_product_metal_32(mat, &ws, constraints_per_group());
-            ctx.fft_rs_encode_matrix(mat, rs.twiddles(), rs.pis(), m, num_constraints, rs_block_len);
+            ctx.fft_rs_encode_matrix(
+                mat,
+                rs.twiddles(),
+                rs.pis(),
+                m,
+                num_constraints,
+                rs_block_len,
+            );
         },
-        m, rs_block_len,
+        m,
+        rs_block_len,
     );
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_brakedown_metal_pipelined(log_n: usize, log_m: usize, params: &BrakedownParams, delta_label: &str) {
+fn bench_brakedown_metal_pipelined(
+    log_n: usize,
+    log_m: usize,
+    params: &BrakedownParams,
+    delta_label: &str,
+) {
     let nrows: usize = 1 << log_n;
     let msg_len: usize = 1 << log_m;
 
@@ -1324,8 +1559,11 @@ fn bench_brakedown_metal_pipelined(log_n: usize, log_m: usize, params: &Brakedow
         &label,
         &shape,
         make_mat,
-        |mat| { encoder.encode_metal(mat); },
-        msg_len, parity_len,
+        |mat| {
+            encoder.encode_metal(mat);
+        },
+        msg_len,
+        parity_len,
     );
 }
 
@@ -1348,7 +1586,13 @@ fn bench_bolt_metal() {
     let csr = bolt_rs::metal_gpu::CsrConstraints8::from_expander(&expander);
     let ctx = bolt_rs::metal_gpu::MetalContext::get();
     let num_constraints = expander.num_constraints();
-    let ws = ctx.prepare_workspace_8(&csr, &nibble_lut, n as u32, num_constraints, constraints_per_group());
+    let ws = ctx.prepare_workspace_8(
+        &csr,
+        &nibble_lut,
+        n as u32,
+        num_constraints,
+        constraints_per_group(),
+    );
 
     let t0 = Instant::now();
 
@@ -1405,7 +1649,14 @@ fn bench_bolt32_metal_with_degree(degree: usize) {
     let t0 = Instant::now();
     expander.encode_matrix_inner_product_metal_32(&mut mat, &ws, constraints_per_group());
     let t_exp = t0.elapsed();
-    ctx.fft_rs_encode_matrix(&mut mat, rs.twiddles(), rs.pis(), m, num_constraints, rs.block_length());
+    ctx.fft_rs_encode_matrix(
+        &mut mat,
+        rs.twiddles(),
+        rs.pis(),
+        m,
+        num_constraints,
+        rs.block_length(),
+    );
     let t_exp_rs = t0.elapsed();
     build_merkle_selected::<BinaryElem32>(&mat);
     let t_total = t0.elapsed();
@@ -1421,13 +1672,19 @@ fn bench_bolt32_metal_with_degree(degree: usize) {
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal() { bench_bolt32_metal_with_degree(16); }
+fn bench_bolt32_metal() {
+    bench_bolt32_metal_with_degree(16);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal_d8() { bench_bolt32_metal_with_degree(8); }
+fn bench_bolt32_metal_d8() {
+    bench_bolt32_metal_with_degree(8);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_bolt32_metal_d12() { bench_bolt32_metal_with_degree(12); }
+fn bench_bolt32_metal_d12() {
+    bench_bolt32_metal_with_degree(12);
+}
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_bolt_xor_metal() {
@@ -1439,7 +1696,9 @@ fn bench_bolt_xor_metal() {
     let degree = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt-xor-metal] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}...");
+    eprintln!(
+        "  [bolt-xor-metal] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}..."
+    );
     let expander_base = ExpanderMatrix::<BinaryElem32>::new(m, degree, right_degree);
     let expander = expander_base.map_coeffs(|_| BinaryElem32::from_u128(1));
     let num_constraints = expander.num_constraints();
@@ -1457,7 +1716,14 @@ fn bench_bolt_xor_metal() {
     let t0 = Instant::now();
     expander.encode_matrix_inner_product_metal_xor(&mut mat, &ws, constraints_per_group());
     let t_exp = t0.elapsed();
-    ctx.fft_rs_encode_matrix(&mut mat, rs.twiddles(), rs.pis(), m, num_constraints, rs.block_length());
+    ctx.fft_rs_encode_matrix(
+        &mut mat,
+        rs.twiddles(),
+        rs.pis(),
+        m,
+        num_constraints,
+        rs.block_length(),
+    );
     let t_exp_rs = t0.elapsed();
     build_merkle_selected::<BinaryElem32>(&mat);
     let t_total = t0.elapsed();
@@ -1485,9 +1751,8 @@ fn bench_bolt_preprocess_metal() {
     eprintln!("  [bolt-preprocess-metal] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}...");
     let iso = get_isomorphism();
     let expander_conway = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-    let expander = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let num_constraints = expander.num_constraints();
     let rs_block_len = num_constraints * 2;
     let total_cols = m + rs_block_len;
@@ -1503,7 +1768,14 @@ fn bench_bolt_preprocess_metal() {
     let t0 = Instant::now();
     expander.encode_matrix_inner_product_metal_32(&mut mat, &ws, constraints_per_group());
     let t_exp = t0.elapsed();
-    ctx.fft_rs_encode_matrix(&mut mat, rs.twiddles(), rs.pis(), m, num_constraints, rs.block_length());
+    ctx.fft_rs_encode_matrix(
+        &mut mat,
+        rs.twiddles(),
+        rs.pis(),
+        m,
+        num_constraints,
+        rs.block_length(),
+    );
     let t_exp_rs = t0.elapsed();
     build_merkle_selected::<BinaryElem32>(&mat);
     let t_total = t0.elapsed();
@@ -1528,7 +1800,9 @@ fn bench_bolt_iso_metal() {
     let degree = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt-iso-metal] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}...");
+    eprintln!(
+        "  [bolt-iso-metal] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}..."
+    );
     let expander = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
     let num_constraints = expander.num_constraints();
     let rs_block_len = num_constraints * 2;
@@ -1567,7 +1841,14 @@ fn bench_bolt_iso_metal() {
     }
     let t_iso_fwd = t0.elapsed();
 
-    ctx.fft_rs_encode_matrix(&mut mat_bf32, rs.twiddles(), rs.pis(), m, num_constraints, rs_block_len);
+    ctx.fft_rs_encode_matrix(
+        &mut mat_bf32,
+        rs.twiddles(),
+        rs.pis(),
+        m,
+        num_constraints,
+        rs_block_len,
+    );
     let t_iso_rs = t0.elapsed();
 
     // Iso back (GPU)
@@ -1668,8 +1949,14 @@ fn bench_raa_metal() {
 
     use rayon::prelude::*;
     let t_a = Instant::now();
-    let pi1: Vec<u32> = random_permutation_parallel(ncols, 0xA1).into_par_iter().map(|x| x as u32).collect();
-    let pi2: Vec<u32> = random_permutation_parallel(ncols, 0xA2).into_par_iter().map(|x| x as u32).collect();
+    let pi1: Vec<u32> = random_permutation_parallel(ncols, 0xA1)
+        .into_par_iter()
+        .map(|x| x as u32)
+        .collect();
+    let pi2: Vec<u32> = random_permutation_parallel(ncols, 0xA2)
+        .into_par_iter()
+        .map(|x| x as u32)
+        .collect();
     let t_perm = t_a.elapsed();
 
     let ctx = bolt_rs::metal_gpu::MetalContext::get();
@@ -1682,7 +1969,10 @@ fn bench_raa_metal() {
     let t0 = Instant::now();
     ctx.raa_encode(&mut mat, msg_len, q, &pi1, &pi2);
     let t_enc = t0.elapsed();
-    eprintln!("  [raa-metal] gpu encode done in {:.2?}, starting merkle...", t_enc);
+    eprintln!(
+        "  [raa-metal] gpu encode done in {:.2?}, starting merkle...",
+        t_enc
+    );
 
     build_merkle_selected::<BinaryElem32>(&mat);
     let t_total = t0.elapsed();
@@ -1762,7 +2052,9 @@ fn bench_interleaved_rs_metal() {
     let msg_len: usize = 1 << log_msg;
     let block_len: usize = 1 << log_block;
 
-    eprintln!("  [interleaved rs metal] allocating msg=2^{log_msg} block=2^{log_block} rows={n_rows}...");
+    eprintln!(
+        "  [interleaved rs metal] allocating msg=2^{log_msg} block=2^{log_block} rows={n_rows}..."
+    );
     let rs = bolt_rs::reed_solomon::reed_solomon::<BinaryElem32>(msg_len, block_len);
     let mut mat = ColMajorMatrix::<BinaryElem32>::zeros(n_rows, block_len);
     fill_random_parallel_unseeded(&mut mat.as_mut_slice()[..msg_len * n_rows]);
@@ -1794,7 +2086,7 @@ fn bench_fft_field_compare() {
     // Size-2^8 FFT: the biggest we can do purely in GF(2^8) (only 256 points).
     let log_n_small = 8usize;
     let n = 1 << log_n_small;
-    let iters = 10_000;  // many iterations so we measure arithmetic not setup
+    let iters = 10_000; // many iterations so we measure arithmetic not setup
 
     // Prepare BinaryElem32 input + twiddles
     let twiddles_32 = compute_twiddles::<BinaryElem32>(log_n_small, BinaryElem32::zero());
@@ -1829,8 +2121,8 @@ fn bench_fft_field_compare() {
     let t_8 = t0.elapsed();
 
     let per_fft_32 = t_32.as_secs_f64() * 1e9 / iters as f64;
-    let per_fft_8  = t_8.as_secs_f64() * 1e9 / iters as f64;
-    let ratio      = t_32.as_secs_f64() / t_8.as_secs_f64();
+    let per_fft_8 = t_8.as_secs_f64() * 1e9 / iters as f64;
+    let ratio = t_32.as_secs_f64() / t_8.as_secs_f64();
 
     eprintln!(
         "[fft field compare n=2^{} iters={}] GF(2^32): {:.0} ns/fft  GF(2^8): {:.0} ns/fft  (32/8 = {:.2}x)",
@@ -1920,8 +2212,8 @@ fn bench_fft_direct_vs_bf32() {
     }
     let t_direct_spec = t0.elapsed() / iters as u32;
 
-    let ratio_gen  = t_direct_generic.as_secs_f64() / t_bf32.as_secs_f64();
-    let ratio_spec = t_direct_spec.as_secs_f64()    / t_bf32.as_secs_f64();
+    let ratio_gen = t_direct_generic.as_secs_f64() / t_bf32.as_secs_f64();
+    let ratio_spec = t_direct_spec.as_secs_f64() / t_bf32.as_secs_f64();
     eprintln!(
         "[fft_direct_vs_bf32 n=2^{}] bf32_simd: {:.2?}  direct_generic: {:.2?} ({:.2}x)  direct_spec: {:.2?} ({:.2}x)",
         log_n, t_bf32, t_direct_generic, ratio_gen, t_direct_spec, ratio_spec
@@ -1938,7 +2230,7 @@ fn bench_fft_field_compare_metal() {
 
     let log_n = 8usize;
     let n: u32 = 1 << log_n;
-    let n_rows: u32 = 128;  // match the bolt shape
+    let n_rows: u32 = 128; // match the bolt shape
     let iters = 100;
 
     // GF(2^32) twiddles + random data
@@ -1946,7 +2238,9 @@ fn bench_fft_field_compare_metal() {
     let tw32_raw: Vec<u32> = twiddles_32.iter().map(|x| x.to_u128() as u32).collect();
     let data_32: Vec<u32> = {
         let mut rng = rand::rng();
-        (0..(n_rows as usize * n as usize)).map(|_| rng.random()).collect()
+        (0..(n_rows as usize * n as usize))
+            .map(|_| rng.random())
+            .collect()
     };
 
     // GF(2^8) twiddles + random data
@@ -1954,7 +2248,9 @@ fn bench_fft_field_compare_metal() {
     let tw8_raw: Vec<u8> = twiddles_8.iter().map(|x| x.to_u128() as u8).collect();
     let data_8: Vec<u8> = {
         let mut rng = rand::rng();
-        (0..(n_rows as usize * n as usize)).map(|_| rng.random()).collect()
+        (0..(n_rows as usize * n as usize))
+            .map(|_| rng.random())
+            .collect()
     };
 
     let ctx = bolt_rs::metal_gpu::MetalContext::get();
@@ -1964,11 +2260,11 @@ fn bench_fft_field_compare_metal() {
     let _ = ctx.time_fft_butterfly_8(&data_8, &tw8_raw, n, n_rows, 5);
 
     let t_32 = ctx.time_fft_butterfly_32(&data_32, &tw32_raw, n, n_rows, iters);
-    let t_8  = ctx.time_fft_butterfly_8(&data_8, &tw8_raw, n, n_rows, iters);
+    let t_8 = ctx.time_fft_butterfly_8(&data_8, &tw8_raw, n, n_rows, iters);
 
     let per_32 = t_32.as_secs_f64() * 1e6 / iters as f64;
-    let per_8  = t_8.as_secs_f64() * 1e6 / iters as f64;
-    let ratio  = t_32.as_secs_f64() / t_8.as_secs_f64();
+    let per_8 = t_8.as_secs_f64() * 1e6 / iters as f64;
+    let ratio = t_32.as_secs_f64() / t_8.as_secs_f64();
 
     eprintln!(
         "[fft field compare metal n=2^{} n_rows={} iters={}] GF(2^32): {:.1} us/fft  GF(2^8): {:.1} us/fft  (32/8 = {:.2}x)",
@@ -2038,7 +2334,9 @@ fn bench_bolt32_with_degree(degree: usize) {
     let compression = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt32 d={degree}] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}...");
+    eprintln!(
+        "  [bolt32 d={degree}] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}..."
+    );
     let expander = ExpanderMatrix::<BinaryElem32>::new(m, degree, right_degree);
     let num_constraints = expander.num_constraints();
     let rs_block_len = num_constraints * 2;
@@ -2069,9 +2367,15 @@ fn bench_bolt32_with_degree(degree: usize) {
     );
 }
 
-fn bench_bolt32() { bench_bolt32_with_degree(16); }
-fn bench_bolt32_d8() { bench_bolt32_with_degree(8); }
-fn bench_bolt32_d12() { bench_bolt32_with_degree(12); }
+fn bench_bolt32() {
+    bench_bolt32_with_degree(16);
+}
+fn bench_bolt32_d8() {
+    bench_bolt32_with_degree(8);
+}
+fn bench_bolt32_d12() {
+    bench_bolt32_with_degree(12);
+}
 
 /// Bolt direct: native Gf2p32Direct pipeline (no isomorphism).
 ///
@@ -2222,14 +2526,15 @@ fn bench_bolt_preprocess() {
     let degree = 8;
     let right_degree = degree * compression;
 
-    eprintln!("  [bolt-preprocess] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}...");
+    eprintln!(
+        "  [bolt-preprocess] allocating m=2^{log_m} n=2^{log_n} c={degree} d={right_degree}..."
+    );
 
     // Preprocessing: sample ConwayGf8 expander, map coefficients through iso
     let iso = get_isomorphism();
     let expander_conway = ExpanderMatrix::<ConwayGf8>::new(m, degree, right_degree);
-    let expander_bf32 = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander_bf32 =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let num_constraints = expander_bf32.num_constraints();
     let rs_block_len = num_constraints * 2;
     let total_cols = m + rs_block_len;
@@ -2268,7 +2573,10 @@ fn bench_bolt_preprocess() {
 fn verify_preprocess_correctness(
     expander_conway: &ExpanderMatrix<ConwayGf8>,
     iso: &bolt_rs::extension_fields::Gf2Iso,
-    m: usize, n: usize, num_constraints: usize, rs_block_len: usize,
+    m: usize,
+    n: usize,
+    num_constraints: usize,
+    rs_block_len: usize,
 ) {
     use bolt_rs::extension_fields::Gf2p32Direct;
 
@@ -2279,9 +2587,8 @@ fn verify_preprocess_correctness(
     fill_random_parallel_unseeded(&mut mat_bf32.as_mut_slice()[..m * n]);
 
     // Path A: preprocessed (BinaryElem32 expander on BinaryElem32 data)
-    let expander_bf32 = expander_conway.map_coeffs(|c| {
-        BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128)
-    });
+    let expander_bf32 =
+        expander_conway.map_coeffs(|c| BinaryElem32::from_u128(iso.inverse(c.0 as u32) as u128));
     let mut mat_a = mat_bf32.clone();
     expander_bf32.encode_matrix_inner_product_deferred_32(&mut mat_a);
 
@@ -2379,10 +2686,17 @@ fn queries_unique_decoding(inv_rate: usize, security_bits: usize) -> usize {
 /// Initial polynomial stays at 32-bit (4 bytes/elem), only sumcheck
 /// challenges and recursive RS use 128-bit (16 bytes/elem). This is
 /// the correct instantiation for 128-bit soundness with minimal memory.
-fn bench_ligerito(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
-                  recursive_steps: usize, dims: &[(usize, usize)], ks: &[usize]) {
+fn bench_ligerito(
+    label: &str,
+    log_n: usize,
+    msg_cols: usize,
+    num_rows: usize,
+    recursive_steps: usize,
+    dims: &[(usize, usize)],
+    ks: &[usize],
+) {
     use bolt_rs::binary_fields::BinaryElem128;
-    use bolt_rs::ligerito_recursive::{ProverConfig, recursive_prover, HashMethod, EncodeMethod};
+    use bolt_rs::ligerito_recursive::{recursive_prover, EncodeMethod, HashMethod, ProverConfig};
     use bolt_rs::merkle_tree::Sha256Hasher;
     use rand::SeedableRng;
 
@@ -2391,7 +2705,10 @@ fn bench_ligerito(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
     let num_queries = queries_unique_decoding(inv_rate, 100);
 
     let log_msg = (msg_cols as f64).log2() as usize;
-    eprintln!("  [ligerito-{}] allocating 2^{} poly (T=32, U=128), msg=2^{}×{} rows...", label, log_n, log_msg, num_rows);
+    eprintln!(
+        "  [ligerito-{}] allocating 2^{} poly (T=32, U=128), msg=2^{}×{} rows...",
+        label, log_n, log_msg, num_rows
+    );
 
     let config: ProverConfig<BinaryElem32, BinaryElem128> = ProverConfig {
         recursive_steps,
@@ -2400,8 +2717,11 @@ fn bench_ligerito(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
         initial_k: (num_rows as f64).log2() as usize,
         ks: ks.to_vec(),
         initial_rs: ReedSolomonEncoding::new(msg_cols, msg_cols * inv_rate),
-        recursive_rs: dims.iter()
-            .map(|&(m, _)| bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate))
+        recursive_rs: dims
+            .iter()
+            .map(|&(m, _)| {
+                bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate)
+            })
             .collect(),
     };
 
@@ -2409,7 +2729,13 @@ fn bench_ligerito(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
     let poly: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
 
     let t0 = Instant::now();
-    let proof = recursive_prover::<BinaryElem32, BinaryElem128, Sha256Hasher>(&config, &poly, num_queries, HashMethod::Cpu, EncodeMethod::Cpu);
+    let proof = recursive_prover::<BinaryElem32, BinaryElem128, Sha256Hasher>(
+        &config,
+        &poly,
+        num_queries,
+        HashMethod::Cpu,
+        EncodeMethod::Cpu,
+    );
     let t_total = t0.elapsed();
 
     let proof_kb = proof.size_bytes() as f64 / 1024.0;
@@ -2418,16 +2744,25 @@ fn bench_ligerito(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
         log_n, log_msg, num_rows, recursive_steps, num_queries,
         t_total, proof_kb, proof.sumcheck_transcript.len(),
     );
-    if std::env::var("LIGERITO_TIMING").is_ok() { proof.print_size_breakdown(); }
+    if std::env::var("LIGERITO_TIMING").is_ok() {
+        proof.print_size_breakdown();
+    }
 }
 
 /// Ligerito with GPU hashing (T=32, U=128). Same as bench_ligerito but
 /// passes HashMethod::Gpu to use Metal hash kernels for merkle leaves.
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_ligerito_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
-                          recursive_steps: usize, dims: &[(usize, usize)], ks: &[usize]) {
+fn bench_ligerito_gpuhash(
+    label: &str,
+    log_n: usize,
+    msg_cols: usize,
+    num_rows: usize,
+    recursive_steps: usize,
+    dims: &[(usize, usize)],
+    ks: &[usize],
+) {
     use bolt_rs::binary_fields::BinaryElem128;
-    use bolt_rs::ligerito_recursive::{ProverConfig, recursive_prover, HashMethod, EncodeMethod};
+    use bolt_rs::ligerito_recursive::{recursive_prover, EncodeMethod, HashMethod, ProverConfig};
     use bolt_rs::merkle_tree::Sha256Hasher;
     use rand::SeedableRng;
 
@@ -2437,8 +2772,14 @@ fn bench_ligerito_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: 
     let gpu_kind = gpu_hash_kind_for(selected_hasher());
 
     let log_msg = (msg_cols as f64).log2() as usize;
-    eprintln!("  [ligerito-gpuhash-{}] 2^{} poly (T=32, U=128, GPU hash={:?}), msg=2^{}×{} rows...",
-        label, log_n, selected_hasher().label(), log_msg, num_rows);
+    eprintln!(
+        "  [ligerito-gpuhash-{}] 2^{} poly (T=32, U=128, GPU hash={:?}), msg=2^{}×{} rows...",
+        label,
+        log_n,
+        selected_hasher().label(),
+        log_msg,
+        num_rows
+    );
 
     let config: ProverConfig<BinaryElem32, BinaryElem128> = ProverConfig {
         recursive_steps,
@@ -2447,8 +2788,11 @@ fn bench_ligerito_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: 
         initial_k: (num_rows as f64).log2() as usize,
         ks: ks.to_vec(),
         initial_rs: ReedSolomonEncoding::new(msg_cols, msg_cols * inv_rate),
-        recursive_rs: dims.iter()
-            .map(|&(m, _)| bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate))
+        recursive_rs: dims
+            .iter()
+            .map(|&(m, _)| {
+                bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate)
+            })
             .collect(),
     };
 
@@ -2457,7 +2801,12 @@ fn bench_ligerito_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: 
 
     let t0 = Instant::now();
     let proof = recursive_prover::<BinaryElem32, BinaryElem128, Sha256Hasher>(
-        &config, &poly, num_queries, HashMethod::Gpu(gpu_kind), EncodeMethod::Cpu);
+        &config,
+        &poly,
+        num_queries,
+        HashMethod::Gpu(gpu_kind),
+        EncodeMethod::Cpu,
+    );
     let t_total = t0.elapsed();
 
     let proof_kb = proof.size_bytes() as f64 / 1024.0;
@@ -2466,55 +2815,91 @@ fn bench_ligerito_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: 
         log_n, log_msg, num_rows, recursive_steps, num_queries,
         t_total, proof_kb, proof.sumcheck_transcript.len(),
     );
-    if std::env::var("LIGERITO_TIMING").is_ok() { proof.print_size_breakdown(); }
+    if std::env::var("LIGERITO_TIMING").is_ok() {
+        proof.print_size_breakdown();
+    }
 }
 
 fn bench_ligerito_20() {
-    bench_ligerito("20", 20, 1 << 16, 1 << 4, 1,
-        &[(1 << 12, 1 << 4)],
-        &[4]);
+    bench_ligerito("20", 20, 1 << 16, 1 << 4, 1, &[(1 << 12, 1 << 4)], &[4]);
 }
 
 fn bench_ligerito_23() {
-    bench_ligerito("23", 23, 1 << 19, 1 << 4, 2,
+    bench_ligerito(
+        "23",
+        23,
+        1 << 19,
+        1 << 4,
+        2,
         &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
-        &[4, 4]);
+        &[4, 4],
+    );
 }
 
 fn bench_ligerito_25() {
-    bench_ligerito("25", 25, 1 << 20, 1 << 5, 2,
+    bench_ligerito(
+        "25",
+        25,
+        1 << 20,
+        1 << 5,
+        2,
         &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
-        &[4, 4]);
+        &[4, 4],
+    );
 }
 
 fn bench_ligerito_30() {
-    bench_ligerito("30", 30, 1 << 23, 1 << 7, 3,
+    bench_ligerito(
+        "30",
+        30,
+        1 << 23,
+        1 << 7,
+        3,
         &[(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
-        &[4, 4, 4]);
+        &[4, 4, 4],
+    );
 }
 
 // GPU-hash variants (Metal leaf hashing, CPU encode).
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_gpuhash_20() {
-    bench_ligerito_gpuhash("20", 20, 1 << 16, 1 << 4, 1,
-        &[(1 << 12, 1 << 4)], &[4]);
+    bench_ligerito_gpuhash("20", 20, 1 << 16, 1 << 4, 1, &[(1 << 12, 1 << 4)], &[4]);
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_gpuhash_23() {
-    bench_ligerito_gpuhash("23", 23, 1 << 19, 1 << 4, 2,
-        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)], &[4, 4]);
+    bench_ligerito_gpuhash(
+        "23",
+        23,
+        1 << 19,
+        1 << 4,
+        2,
+        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+        &[4, 4],
+    );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_gpuhash_25() {
-    bench_ligerito_gpuhash("25", 25, 1 << 20, 1 << 5, 2,
+    bench_ligerito_gpuhash(
+        "25",
+        25,
+        1 << 20,
+        1 << 5,
+        2,
         &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
-        &[4, 4]);
+        &[4, 4],
+    );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_gpuhash_30() {
-    bench_ligerito_gpuhash("30", 30, 1 << 23, 1 << 7, 3,
+    bench_ligerito_gpuhash(
+        "30",
+        30,
+        1 << 23,
+        1 << 7,
+        3,
         &[(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
-        &[4, 4, 4]);
+        &[4, 4, 4],
+    );
 }
 
 // =====================================================================
@@ -2522,10 +2907,17 @@ fn bench_ligerito_gpuhash_30() {
 // =====================================================================
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_ligerito_metal(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
-                        recursive_steps: usize, dims: &[(usize, usize)], ks: &[usize]) {
+fn bench_ligerito_metal(
+    label: &str,
+    log_n: usize,
+    msg_cols: usize,
+    num_rows: usize,
+    recursive_steps: usize,
+    dims: &[(usize, usize)],
+    ks: &[usize],
+) {
     use bolt_rs::binary_fields::BinaryElem128;
-    use bolt_rs::ligerito_recursive::{ProverConfig, recursive_prover, HashMethod, EncodeMethod};
+    use bolt_rs::ligerito_recursive::{recursive_prover, EncodeMethod, HashMethod, ProverConfig};
     use bolt_rs::merkle_tree::Sha256Hasher;
     use rand::SeedableRng;
 
@@ -2534,8 +2926,10 @@ fn bench_ligerito_metal(label: &str, log_n: usize, msg_cols: usize, num_rows: us
     let num_queries = queries_unique_decoding(inv_rate, 100);
 
     let log_msg = (msg_cols as f64).log2() as usize;
-    eprintln!("  [ligerito-metal-{}] 2^{} poly (T=32, U=128, Metal encode), msg=2^{}×{} rows...",
-        label, log_n, log_msg, num_rows);
+    eprintln!(
+        "  [ligerito-metal-{}] 2^{} poly (T=32, U=128, Metal encode), msg=2^{}×{} rows...",
+        label, log_n, log_msg, num_rows
+    );
 
     let config: ProverConfig<BinaryElem32, BinaryElem128> = ProverConfig {
         recursive_steps,
@@ -2544,8 +2938,11 @@ fn bench_ligerito_metal(label: &str, log_n: usize, msg_cols: usize, num_rows: us
         initial_k: (num_rows as f64).log2() as usize,
         ks: ks.to_vec(),
         initial_rs: ReedSolomonEncoding::new(msg_cols, msg_cols * inv_rate),
-        recursive_rs: dims.iter()
-            .map(|&(m, _)| bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate))
+        recursive_rs: dims
+            .iter()
+            .map(|&(m, _)| {
+                bolt_rs::reed_solomon::ReedSolomonEncoding::<BinaryElem128>::new(m, m * inv_rate)
+            })
             .collect(),
     };
 
@@ -2554,7 +2951,12 @@ fn bench_ligerito_metal(label: &str, log_n: usize, msg_cols: usize, num_rows: us
 
     let t0 = Instant::now();
     let proof = recursive_prover::<BinaryElem32, BinaryElem128, Sha256Hasher>(
-        &config, &poly, num_queries, HashMethod::Cpu, EncodeMethod::Metal);
+        &config,
+        &poly,
+        num_queries,
+        HashMethod::Cpu,
+        EncodeMethod::Metal,
+    );
     let t_total = t0.elapsed();
 
     let proof_kb = proof.size_bytes() as f64 / 1024.0;
@@ -2563,39 +2965,67 @@ fn bench_ligerito_metal(label: &str, log_n: usize, msg_cols: usize, num_rows: us
         log_n, log_msg, num_rows, recursive_steps, num_queries,
         t_total, proof_kb, proof.sumcheck_transcript.len(),
     );
-    if std::env::var("LIGERITO_TIMING").is_ok() { proof.print_size_breakdown(); }
+    if std::env::var("LIGERITO_TIMING").is_ok() {
+        proof.print_size_breakdown();
+    }
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_metal_20() {
-    bench_ligerito_metal("20", 20, 1 << 16, 1 << 4, 1,
-        &[(1 << 12, 1 << 4)], &[4]);
+    bench_ligerito_metal("20", 20, 1 << 16, 1 << 4, 1, &[(1 << 12, 1 << 4)], &[4]);
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_metal_23() {
-    bench_ligerito_metal("23", 23, 1 << 19, 1 << 4, 2,
-        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)], &[4, 4]);
+    bench_ligerito_metal(
+        "23",
+        23,
+        1 << 19,
+        1 << 4,
+        2,
+        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+        &[4, 4],
+    );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_metal_25() {
-    bench_ligerito_metal("25", 25, 1 << 20, 1 << 5, 2,
-        &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)], &[4, 4]);
+    bench_ligerito_metal(
+        "25",
+        25,
+        1 << 20,
+        1 << 5,
+        2,
+        &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
+        &[4, 4],
+    );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_metal_30() {
-    bench_ligerito_metal("30", 30, 1 << 23, 1 << 7, 3,
+    bench_ligerito_metal(
+        "30",
+        30,
+        1 << 23,
+        1 << 7,
+        3,
         &[(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
-        &[4, 4, 4]);
+        &[4, 4, 4],
+    );
 }
 
 // =====================================================================
 // Ligerito with BinaryElem128 (T=U=BinaryElem128 throughout).
 // =====================================================================
 
-fn bench_ligerito_128(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
-                      recursive_steps: usize, dims: &[(usize, usize)], ks: &[usize]) {
+fn bench_ligerito_128(
+    label: &str,
+    log_n: usize,
+    msg_cols: usize,
+    num_rows: usize,
+    recursive_steps: usize,
+    dims: &[(usize, usize)],
+    ks: &[usize],
+) {
     use bolt_rs::binary_fields::BinaryElem128;
-    use bolt_rs::ligerito_recursive::{ProverConfig, recursive_prover, HashMethod, EncodeMethod};
+    use bolt_rs::ligerito_recursive::{recursive_prover, EncodeMethod, HashMethod, ProverConfig};
     use bolt_rs::merkle_tree::Sha256Hasher;
     use rand::SeedableRng;
 
@@ -2604,7 +3034,10 @@ fn bench_ligerito_128(label: &str, log_n: usize, msg_cols: usize, num_rows: usiz
     let num_queries = queries_unique_decoding(inv_rate, 100);
 
     let log_msg = (msg_cols as f64).log2() as usize;
-    eprintln!("  [ligerito-128-{}] allocating 2^{} poly (BinaryElem128), msg=2^{}×{} rows...", label, log_n, log_msg, num_rows);
+    eprintln!(
+        "  [ligerito-128-{}] allocating 2^{} poly (BinaryElem128), msg=2^{}×{} rows...",
+        label, log_n, log_msg, num_rows
+    );
 
     let config: ProverConfig<BinaryElem128, BinaryElem128> = ProverConfig {
         recursive_steps,
@@ -2613,7 +3046,8 @@ fn bench_ligerito_128(label: &str, log_n: usize, msg_cols: usize, num_rows: usiz
         initial_k: (num_rows as f64).log2() as usize,
         ks: ks.to_vec(),
         initial_rs: bolt_rs::reed_solomon::ReedSolomonEncoding::new(msg_cols, msg_cols * inv_rate),
-        recursive_rs: dims.iter()
+        recursive_rs: dims
+            .iter()
             .map(|&(m, _)| bolt_rs::reed_solomon::ReedSolomonEncoding::new(m, m * inv_rate))
             .collect(),
     };
@@ -2623,7 +3057,12 @@ fn bench_ligerito_128(label: &str, log_n: usize, msg_cols: usize, num_rows: usiz
 
     let t0 = Instant::now();
     let proof = recursive_prover::<BinaryElem128, BinaryElem128, Sha256Hasher>(
-        &config, &poly, num_queries, HashMethod::Cpu, EncodeMethod::Cpu);
+        &config,
+        &poly,
+        num_queries,
+        HashMethod::Cpu,
+        EncodeMethod::Cpu,
+    );
     let t_total = t0.elapsed();
 
     let proof_kb = proof.size_bytes() as f64 / 1024.0;
@@ -2632,39 +3071,73 @@ fn bench_ligerito_128(label: &str, log_n: usize, msg_cols: usize, num_rows: usiz
         log_n, log_msg, num_rows, recursive_steps, num_queries,
         t_total, proof_kb, proof.sumcheck_transcript.len(),
     );
-    if std::env::var("LIGERITO_TIMING").is_ok() { proof.print_size_breakdown(); }
+    if std::env::var("LIGERITO_TIMING").is_ok() {
+        proof.print_size_breakdown();
+    }
 }
 
 fn bench_ligerito_128_20() {
-    bench_ligerito_128("20", 20, 1 << 16, 1 << 4, 1,
-        &[(1 << 12, 1 << 4)], &[4]);
+    bench_ligerito_128("20", 20, 1 << 16, 1 << 4, 1, &[(1 << 12, 1 << 4)], &[4]);
 }
 fn bench_ligerito_128_23() {
-    bench_ligerito_128("23", 23, 1 << 19, 1 << 4, 2,
-        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)], &[4, 4]);
+    bench_ligerito_128(
+        "23",
+        23,
+        1 << 19,
+        1 << 4,
+        2,
+        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+        &[4, 4],
+    );
 }
 // config_24 from Ligerito.jl (closest to 2^25):
 // initial_dims=(2^18, 2^6), dims=[(2^14, 2^4), (2^10, 2^4)], ks=[4,4]
 fn bench_ligerito_128_24() {
-    bench_ligerito_128("24", 24, 1 << 18, 1 << 6, 2,
-        &[(1 << 14, 1 << 4), (1 << 10, 1 << 4)], &[4, 4]);
+    bench_ligerito_128(
+        "24",
+        24,
+        1 << 18,
+        1 << 6,
+        2,
+        &[(1 << 14, 1 << 4), (1 << 10, 1 << 4)],
+        &[4, 4],
+    );
 }
 fn bench_ligerito_128_25() {
-    bench_ligerito_128("25", 25, 1 << 20, 1 << 5, 2,
+    bench_ligerito_128(
+        "25",
+        25,
+        1 << 20,
+        1 << 5,
+        2,
         &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
-        &[4, 4]);
+        &[4, 4],
+    );
 }
 fn bench_ligerito_128_30() {
-    bench_ligerito_128("30", 30, 1 << 23, 1 << 7, 3,
+    bench_ligerito_128(
+        "30",
+        30,
+        1 << 23,
+        1 << 7,
+        3,
         &[(1 << 19, 1 << 4), (1 << 15, 1 << 4), (1 << 11, 1 << 4)],
-        &[4, 4, 4]);
+        &[4, 4, 4],
+    );
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
-fn bench_ligerito_128_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_rows: usize,
-                              recursive_steps: usize, dims: &[(usize, usize)], ks: &[usize]) {
+fn bench_ligerito_128_gpuhash(
+    label: &str,
+    log_n: usize,
+    msg_cols: usize,
+    num_rows: usize,
+    recursive_steps: usize,
+    dims: &[(usize, usize)],
+    ks: &[usize],
+) {
     use bolt_rs::binary_fields::BinaryElem128;
-    use bolt_rs::ligerito_recursive::{ProverConfig, recursive_prover, HashMethod, EncodeMethod};
+    use bolt_rs::ligerito_recursive::{recursive_prover, EncodeMethod, HashMethod, ProverConfig};
     use bolt_rs::merkle_tree::Sha256Hasher;
     use rand::SeedableRng;
 
@@ -2674,8 +3147,14 @@ fn bench_ligerito_128_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_ro
     let gpu_kind = gpu_hash_kind_for(selected_hasher());
 
     let log_msg = (msg_cols as f64).log2() as usize;
-    eprintln!("  [ligerito-128-gpuhash-{}] 2^{} poly (BinaryElem128, GPU hash={:?}), msg=2^{}×{} rows...",
-        label, log_n, selected_hasher().label(), log_msg, num_rows);
+    eprintln!(
+        "  [ligerito-128-gpuhash-{}] 2^{} poly (BinaryElem128, GPU hash={:?}), msg=2^{}×{} rows...",
+        label,
+        log_n,
+        selected_hasher().label(),
+        log_msg,
+        num_rows
+    );
 
     let config: ProverConfig<BinaryElem128, BinaryElem128> = ProverConfig {
         recursive_steps,
@@ -2684,7 +3163,8 @@ fn bench_ligerito_128_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_ro
         initial_k: (num_rows as f64).log2() as usize,
         ks: ks.to_vec(),
         initial_rs: bolt_rs::reed_solomon::ReedSolomonEncoding::new(msg_cols, msg_cols * inv_rate),
-        recursive_rs: dims.iter()
+        recursive_rs: dims
+            .iter()
             .map(|&(m, _)| bolt_rs::reed_solomon::ReedSolomonEncoding::new(m, m * inv_rate))
             .collect(),
     };
@@ -2694,7 +3174,12 @@ fn bench_ligerito_128_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_ro
 
     let t0 = Instant::now();
     let proof = recursive_prover::<BinaryElem128, BinaryElem128, Sha256Hasher>(
-        &config, &poly, num_queries, HashMethod::Gpu(gpu_kind), EncodeMethod::Cpu);
+        &config,
+        &poly,
+        num_queries,
+        HashMethod::Gpu(gpu_kind),
+        EncodeMethod::Cpu,
+    );
     let t_total = t0.elapsed();
 
     let proof_kb = proof.size_bytes() as f64 / 1024.0;
@@ -2703,23 +3188,38 @@ fn bench_ligerito_128_gpuhash(label: &str, log_n: usize, msg_cols: usize, num_ro
         log_n, log_msg, num_rows, recursive_steps, num_queries,
         t_total, proof_kb, proof.sumcheck_transcript.len(),
     );
-    if std::env::var("LIGERITO_TIMING").is_ok() { proof.print_size_breakdown(); }
+    if std::env::var("LIGERITO_TIMING").is_ok() {
+        proof.print_size_breakdown();
+    }
 }
 
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_128_gpuhash_20() {
-    bench_ligerito_128_gpuhash("20", 20, 1 << 16, 1 << 4, 1,
-        &[(1 << 12, 1 << 4)], &[4]);
+    bench_ligerito_128_gpuhash("20", 20, 1 << 16, 1 << 4, 1, &[(1 << 12, 1 << 4)], &[4]);
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_128_gpuhash_23() {
-    bench_ligerito_128_gpuhash("23", 23, 1 << 19, 1 << 4, 2,
-        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)], &[4, 4]);
+    bench_ligerito_128_gpuhash(
+        "23",
+        23,
+        1 << 19,
+        1 << 4,
+        2,
+        &[(1 << 15, 1 << 4), (1 << 11, 1 << 4)],
+        &[4, 4],
+    );
 }
 #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
 fn bench_ligerito_128_gpuhash_25() {
-    bench_ligerito_128_gpuhash("25", 25, 1 << 20, 1 << 5, 2,
-        &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)], &[4, 4]);
+    bench_ligerito_128_gpuhash(
+        "25",
+        25,
+        1 << 20,
+        1 << 5,
+        2,
+        &[(1 << 16, 1 << 4), (1 << 12, 1 << 4)],
+        &[4, 4],
+    );
 }
 
 // =====================================================================
@@ -2727,7 +3227,8 @@ fn bench_ligerito_128_gpuhash_25() {
 // =====================================================================
 
 fn bench_sumcheck<T: BinaryElem + Send + Sync>(label: &str, log_n: usize)
-where rand::distr::StandardUniform: rand::distr::Distribution<T>
+where
+    rand::distr::StandardUniform: rand::distr::Distribution<T>,
 {
     use bolt_rs::multilinear_poly::MultiLinearPoly;
     use bolt_rs::sumcheck::SumcheckProverInstance;
@@ -2740,7 +3241,10 @@ where rand::distr::StandardUniform: rand::distr::Distribution<T>
 
     let f = MultiLinearPoly::new(f_evals);
     let b = MultiLinearPoly::new(b_evals);
-    let h: T = f.evals.iter().zip(b.evals.iter())
+    let h: T = f
+        .evals
+        .iter()
+        .zip(b.evals.iter())
         .map(|(&fi, &bi)| fi * bi)
         .fold(T::zero(), |a, v| a + v);
 
@@ -2755,9 +3259,15 @@ where rand::distr::StandardUniform: rand::distr::Distribution<T>
     eprintln!("[sumcheck {} n=2^{}] {:.2?}", label, log_n, elapsed);
 }
 
-fn bench_sumcheck_32_23() { bench_sumcheck::<BinaryElem32>("32", 23); }
-fn bench_sumcheck_32_24() { bench_sumcheck::<BinaryElem32>("32", 24); }
-fn bench_sumcheck_32_25() { bench_sumcheck::<BinaryElem32>("32", 25); }
+fn bench_sumcheck_32_23() {
+    bench_sumcheck::<BinaryElem32>("32", 23);
+}
+fn bench_sumcheck_32_24() {
+    bench_sumcheck::<BinaryElem32>("32", 24);
+}
+fn bench_sumcheck_32_25() {
+    bench_sumcheck::<BinaryElem32>("32", 25);
+}
 
 fn bench_sumcheck_128_23() {
     use bolt_rs::binary_fields::BinaryElem128;
@@ -2772,13 +3282,17 @@ fn bench_sumcheck_128_25() {
     bench_sumcheck::<BinaryElem128>("128", 25);
 }
 
-fn bench_sumcheck_32_26() { bench_sumcheck::<BinaryElem32>("32", 26); }
+fn bench_sumcheck_32_26() {
+    bench_sumcheck::<BinaryElem32>("32", 26);
+}
 fn bench_sumcheck_128_26() {
     use bolt_rs::binary_fields::BinaryElem128;
     bench_sumcheck::<BinaryElem128>("128", 26);
 }
 
-fn bench_sumcheck_32_27() { bench_sumcheck::<BinaryElem32>("32", 27); }
+fn bench_sumcheck_32_27() {
+    bench_sumcheck::<BinaryElem32>("32", 27);
+}
 fn bench_sumcheck_128_27() {
     use bolt_rs::binary_fields::BinaryElem128;
     bench_sumcheck::<BinaryElem128>("128", 27);
@@ -2829,99 +3343,105 @@ enum BenchKind {
 /// name them explicitly: `quick_bench bolt bolt-metal`.
 const ALL_BENCHES: &[(&str, BenchKind)] = &[
     // CPU
-    ("bolt",                            BenchKind::Cpu),
-    ("bolt32",                          BenchKind::Cpu),
-    ("bolt32-d8",                       BenchKind::Cpu),
-    ("bolt32-d12",                      BenchKind::Cpu),
-    ("bolt-iso",                        BenchKind::Cpu),
-    ("bolt-direct",                     BenchKind::Cpu),
-    ("bolt-preprocess",                 BenchKind::Cpu),
-    ("bolt-xor",                        BenchKind::Cpu),
-    ("raa",                             BenchKind::Cpu),
-    ("raa-small",                       BenchKind::Cpu),
-    ("rs",                              BenchKind::Cpu),
-    ("brakedown",                       BenchKind::Cpu),
+    ("bolt", BenchKind::Cpu),
+    ("bolt32", BenchKind::Cpu),
+    ("bolt32-d8", BenchKind::Cpu),
+    ("bolt32-d12", BenchKind::Cpu),
+    ("bolt-iso", BenchKind::Cpu),
+    ("bolt-direct", BenchKind::Cpu),
+    ("bolt-preprocess", BenchKind::Cpu),
+    ("bolt-xor", BenchKind::Cpu),
+    ("raa", BenchKind::Cpu),
+    ("raa-small", BenchKind::Cpu),
+    ("rs", BenchKind::Cpu),
+    ("brakedown", BenchKind::Cpu),
     // Ligerito recursive PCS (configs from Ligerito.jl)
-    ("ligerito-20",                     BenchKind::Cpu),
-    ("ligerito-23",                     BenchKind::Cpu),
-    ("ligerito-25",                     BenchKind::Cpu),
-    ("ligerito-30",                     BenchKind::Cpu),
-    ("ligerito-gpuhash-20",             BenchKind::GpuHashSync),
-    ("ligerito-gpuhash-23",             BenchKind::GpuHashSync),
-    ("ligerito-gpuhash-25",             BenchKind::GpuHashSync),
-    ("ligerito-gpuhash-30",             BenchKind::GpuHashSync),
-    ("ligerito-metal-20",              BenchKind::MetalSync),
-    ("ligerito-metal-23",              BenchKind::MetalSync),
-    ("ligerito-metal-25",              BenchKind::MetalSync),
-    ("ligerito-metal-30",              BenchKind::MetalSync),
-    ("ligerito-128-20",                 BenchKind::Cpu),
-    ("ligerito-128-23",                 BenchKind::Cpu),
-    ("ligerito-128-24",                 BenchKind::Cpu),
-    ("ligerito-128-25",                 BenchKind::Cpu),
-    ("ligerito-128-30",                 BenchKind::Cpu),
-    ("ligerito-128-gpuhash-20",        BenchKind::GpuHashSync),
-    ("ligerito-128-gpuhash-23",        BenchKind::GpuHashSync),
-    ("ligerito-128-gpuhash-25",        BenchKind::GpuHashSync),
+    ("ligerito-20", BenchKind::Cpu),
+    ("ligerito-23", BenchKind::Cpu),
+    ("ligerito-25", BenchKind::Cpu),
+    ("ligerito-30", BenchKind::Cpu),
+    ("ligerito-gpuhash-20", BenchKind::GpuHashSync),
+    ("ligerito-gpuhash-23", BenchKind::GpuHashSync),
+    ("ligerito-gpuhash-25", BenchKind::GpuHashSync),
+    ("ligerito-gpuhash-30", BenchKind::GpuHashSync),
+    ("ligerito-metal-20", BenchKind::MetalSync),
+    ("ligerito-metal-23", BenchKind::MetalSync),
+    ("ligerito-metal-25", BenchKind::MetalSync),
+    ("ligerito-metal-30", BenchKind::MetalSync),
+    ("ligerito-128-20", BenchKind::Cpu),
+    ("ligerito-128-23", BenchKind::Cpu),
+    ("ligerito-128-24", BenchKind::Cpu),
+    ("ligerito-128-25", BenchKind::Cpu),
+    ("ligerito-128-30", BenchKind::Cpu),
+    ("ligerito-128-gpuhash-20", BenchKind::GpuHashSync),
+    ("ligerito-128-gpuhash-23", BenchKind::GpuHashSync),
+    ("ligerito-128-gpuhash-25", BenchKind::GpuHashSync),
     // Standalone sumcheck
-    ("sumcheck-32-23",                 BenchKind::Cpu),
-    ("sumcheck-32-24",                 BenchKind::Cpu),
-    ("sumcheck-32-25",                 BenchKind::Cpu),
-    ("sumcheck-128-23",                BenchKind::Cpu),
-    ("sumcheck-128-24",                BenchKind::Cpu),
-    ("sumcheck-128-25",                BenchKind::Cpu),
-    ("sumcheck-32-26",                 BenchKind::Cpu),
-    ("sumcheck-128-26",                BenchKind::Cpu),
-    ("sumcheck-32-27",                 BenchKind::Cpu),
-    ("sumcheck-128-27",                BenchKind::Cpu),
+    ("sumcheck-32-23", BenchKind::Cpu),
+    ("sumcheck-32-24", BenchKind::Cpu),
+    ("sumcheck-32-25", BenchKind::Cpu),
+    ("sumcheck-128-23", BenchKind::Cpu),
+    ("sumcheck-128-24", BenchKind::Cpu),
+    ("sumcheck-128-25", BenchKind::Cpu),
+    ("sumcheck-32-26", BenchKind::Cpu),
+    ("sumcheck-128-26", BenchKind::Cpu),
+    ("sumcheck-32-27", BenchKind::Cpu),
+    ("sumcheck-128-27", BenchKind::Cpu),
     // Metal sync
-    ("bolt-metal",                      BenchKind::MetalSync),
-    ("bolt32-metal",                    BenchKind::MetalSync),
-    ("bolt32-d8-metal",                 BenchKind::MetalSync),
-    ("bolt32-d12-metal",                BenchKind::MetalSync),
-    ("bolt-iso-metal",                  BenchKind::MetalSync),
-    ("bolt-preprocess-metal",           BenchKind::MetalSync),
-    ("bolt-xor-metal",                  BenchKind::MetalSync),
-    ("raa-metal",                       BenchKind::MetalSync),
-    ("rs-metal",                        BenchKind::MetalSync),
-    ("brakedown-metal",                 BenchKind::MetalSync),
+    ("bolt-metal", BenchKind::MetalSync),
+    ("bolt32-metal", BenchKind::MetalSync),
+    ("bolt32-d8-metal", BenchKind::MetalSync),
+    ("bolt32-d12-metal", BenchKind::MetalSync),
+    ("bolt-iso-metal", BenchKind::MetalSync),
+    ("bolt-preprocess-metal", BenchKind::MetalSync),
+    ("bolt-xor-metal", BenchKind::MetalSync),
+    ("raa-metal", BenchKind::MetalSync),
+    ("rs-metal", BenchKind::MetalSync),
+    ("brakedown-metal", BenchKind::MetalSync),
     // Metal pipelined (within-commit)
-    ("bolt-metal-pipelined",            BenchKind::MetalPipelined),
-    ("bolt32-metal-pipelined",          BenchKind::MetalPipelined),
-    ("bolt32-d8-metal-pipelined",       BenchKind::MetalPipelined),
-    ("bolt32-d12-metal-pipelined",      BenchKind::MetalPipelined),
-    ("bolt-xor-metal-pipelined",        BenchKind::MetalPipelined),
+    ("bolt-metal-pipelined", BenchKind::MetalPipelined),
+    ("bolt32-metal-pipelined", BenchKind::MetalPipelined),
+    ("bolt32-d8-metal-pipelined", BenchKind::MetalPipelined),
+    ("bolt32-d12-metal-pipelined", BenchKind::MetalPipelined),
+    ("bolt-xor-metal-pipelined", BenchKind::MetalPipelined),
     ("bolt-preprocess-metal-pipelined", BenchKind::MetalPipelined),
-    ("brakedown-metal-pipelined",       BenchKind::MetalPipelined),
+    ("brakedown-metal-pipelined", BenchKind::MetalPipelined),
     // CPU-encode + GPU-hash (flipped pipeline).
-    ("bolt-gpuhash-sync",               BenchKind::GpuHashSync),
-    ("bolt32-gpuhash-sync",             BenchKind::GpuHashSync),
-    ("bolt32-d8-gpuhash-sync",          BenchKind::GpuHashSync),
-    ("bolt32-d12-gpuhash-sync",         BenchKind::GpuHashSync),
-    ("bolt-direct-gpuhash-sync",        BenchKind::GpuHashSync),
-    ("bolt-preprocess-gpuhash-sync",    BenchKind::GpuHashSync),
-    ("bolt-xor-gpuhash-sync",           BenchKind::GpuHashSync),
-    ("rs-gpuhash-sync",                 BenchKind::GpuHashSync),
-    ("brakedown-gpuhash-sync",          BenchKind::GpuHashSync),
-    ("raa-gpuhash-sync",                BenchKind::GpuHashSync),
-    ("raa-gpuhash-pipelined",           BenchKind::GpuHashPipelined),
-    ("raa-small-gpuhash-sync",          BenchKind::GpuHashSync),
-    ("bolt-gpuhash-pipelined",          BenchKind::GpuHashPipelined),
-    ("bolt32-gpuhash-pipelined",        BenchKind::GpuHashPipelined),
-    ("bolt32-d8-gpuhash-pipelined",     BenchKind::GpuHashPipelined),
-    ("bolt32-d12-gpuhash-pipelined",    BenchKind::GpuHashPipelined),
-    ("bolt-direct-gpuhash-pipelined",   BenchKind::GpuHashPipelined),
-    ("bolt-preprocess-gpuhash-pipelined", BenchKind::GpuHashPipelined),
-    ("bolt-xor-gpuhash-pipelined",      BenchKind::GpuHashPipelined),
-    ("rs-gpuhash-pipelined",            BenchKind::GpuHashPipelined),
-    ("brakedown-gpuhash-pipelined",     BenchKind::GpuHashPipelined),
-    ("raa-small-gpuhash-pipelined",     BenchKind::GpuHashPipelined),
+    ("bolt-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt32-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt32-d8-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt32-d12-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt-direct-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt-preprocess-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt-xor-gpuhash-sync", BenchKind::GpuHashSync),
+    ("rs-gpuhash-sync", BenchKind::GpuHashSync),
+    ("brakedown-gpuhash-sync", BenchKind::GpuHashSync),
+    ("raa-gpuhash-sync", BenchKind::GpuHashSync),
+    ("raa-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("raa-small-gpuhash-sync", BenchKind::GpuHashSync),
+    ("bolt-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("bolt32-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("bolt32-d8-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("bolt32-d12-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("bolt-direct-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    (
+        "bolt-preprocess-gpuhash-pipelined",
+        BenchKind::GpuHashPipelined,
+    ),
+    ("bolt-xor-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("rs-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("brakedown-gpuhash-pipelined", BenchKind::GpuHashPipelined),
+    ("raa-small-gpuhash-pipelined", BenchKind::GpuHashPipelined),
 ];
 
 /// Format a Duration as `Xm YYs` or `Y.Ys` for compact display.
 fn fmt_dur(d: std::time::Duration) -> String {
     let s = d.as_secs();
-    if s >= 60 { format!("{}m {:02}s", s / 60, s % 60) }
-    else { format!("{}.{:01}s", s, d.subsec_millis() / 100) }
+    if s >= 60 {
+        format!("{}m {:02}s", s / 60, s % 60)
+    } else {
+        format!("{}.{:01}s", s, d.subsec_millis() / 100)
+    }
 }
 
 /// Run a list of benchmarks each in its own subprocess. Memory is fully
@@ -2938,8 +3458,13 @@ fn run_isolated(names: &[&str], extra_flags: &[String]) -> i32 {
         let elapsed = suite_start.elapsed();
         eprintln!();
         eprintln!("════════════════════════════════════════════════════════════════");
-        eprintln!("  [{}/{}] starting '{}'   (suite elapsed: {})",
-                  idx + 1, total, name, fmt_dur(elapsed));
+        eprintln!(
+            "  [{}/{}] starting '{}'   (suite elapsed: {})",
+            idx + 1,
+            total,
+            name,
+            fmt_dur(elapsed)
+        );
         eprintln!("════════════════════════════════════════════════════════════════");
         let bench_start = Instant::now();
         let status = Command::new(&exe)
@@ -2954,7 +3479,12 @@ fn run_isolated(names: &[&str], extra_flags: &[String]) -> i32 {
             }
             Ok(s) => {
                 failed += 1;
-                eprintln!("  ✗ '{}' exited with {} after {}", name, s, fmt_dur(bench_dur));
+                eprintln!(
+                    "  ✗ '{}' exited with {} after {}",
+                    name,
+                    s,
+                    fmt_dur(bench_dur)
+                );
             }
             Err(e) => {
                 failed += 1;
@@ -2965,10 +3495,18 @@ fn run_isolated(names: &[&str], extra_flags: &[String]) -> i32 {
     let total_elapsed = suite_start.elapsed();
     eprintln!();
     eprintln!("════════════════════════════════════════════════════════════════");
-    eprintln!("  Suite complete: {}/{} passed in {}",
-              total - failed, total, fmt_dur(total_elapsed));
+    eprintln!(
+        "  Suite complete: {}/{} passed in {}",
+        total - failed,
+        total,
+        fmt_dur(total_elapsed)
+    );
     eprintln!("════════════════════════════════════════════════════════════════");
-    if failed > 0 { 1 } else { 0 }
+    if failed > 0 {
+        1
+    } else {
+        0
+    }
 }
 
 fn main() {
@@ -3006,8 +3544,8 @@ fn main() {
     let use_pipelined = use_all || args.iter().any(|a| a == "--pipelined");
     let use_gpu_hash = use_all || args.iter().any(|a| a == "--gpu-hash");
     let use_gpu_hash_pipelined = use_all || args.iter().any(|a| a == "--gpu-hash-pipelined");
-    let use_cpu = use_all
-        || (!use_metal && !use_pipelined && !use_gpu_hash && !use_gpu_hash_pipelined);
+    let use_cpu =
+        use_all || (!use_metal && !use_pipelined && !use_gpu_hash && !use_gpu_hash_pipelined);
     let no_isolation = args.iter().any(|a| a == "--no-isolation");
 
     // Collect positional system names, skipping flags AND the value that
@@ -3017,8 +3555,14 @@ fn main() {
         let mut i = 0;
         while i < args.len() {
             let a = args[i].as_str();
-            if a == "--hasher" { i += 2; continue; }
-            if a.starts_with("--") { i += 1; continue; }
+            if a == "--hasher" {
+                i += 2;
+                continue;
+            }
+            if a.starts_with("--") {
+                i += 1;
+                continue;
+            }
             out.push(a);
             i += 1;
         }
@@ -3042,8 +3586,11 @@ fn main() {
         }
     };
     let run = |name: &str| {
-        if run_all { !implicit_excluded(name) }
-        else { systems.iter().any(|&s| s == name) }
+        if run_all {
+            !implicit_excluded(name)
+        } else {
+            systems.iter().any(|&s| s == name)
+        }
     };
 
     if args.iter().any(|a| a == "--help" || a == "-h") {
@@ -3073,7 +3620,9 @@ fn main() {
                     i += 2;
                     continue;
                 }
-                if a.starts_with("--") { out.push(a.clone()); }
+                if a.starts_with("--") {
+                    out.push(a.clone());
+                }
                 i += 1;
             }
             out
@@ -3086,13 +3635,14 @@ fn main() {
             // Big "raa" / "raa-metal" (2^7 × 2^23, ~16–33 GiB) excluded from
             // implicit runs — OOM most machines. Run explicitly with
             // `quick_bench raa` / `./run_benchmarks.sh raa-metal`.
-            ALL_BENCHES.iter()
+            ALL_BENCHES
+                .iter()
                 .filter(|(name, _)| !implicit_excluded(name))
                 .filter(|(_, kind)| match kind {
-                    BenchKind::Cpu              => use_cpu,
-                    BenchKind::MetalSync        => use_metal,
-                    BenchKind::MetalPipelined   => use_pipelined,
-                    BenchKind::GpuHashSync      => use_gpu_hash,
+                    BenchKind::Cpu => use_cpu,
+                    BenchKind::MetalSync => use_metal,
+                    BenchKind::MetalPipelined => use_pipelined,
+                    BenchKind::GpuHashSync => use_gpu_hash,
                     BenchKind::GpuHashPipelined => use_gpu_hash_pipelined,
                 })
                 .map(|(n, _)| *n)
@@ -3104,12 +3654,26 @@ fn main() {
         std::process::exit(code);
     }
 
-    eprintln!("=== Quick benchmarks (single run, 2^30 message elements, hasher={}) ===\n",
-        selected_hasher().label());
+    eprintln!(
+        "=== Quick benchmarks (single run, 2^30 message elements, hasher={}) ===\n",
+        selected_hasher().label()
+    );
 
     let n0 = 64;
-    let d002 = BrakedownParams { alpha: 0.11, r: 1.0 / 0.704, c: 8, d: 21, n0 };
-    let d007 = BrakedownParams { alpha: 0.238, r: 1.0 / 0.581, c: 13, d: 14, n0 };
+    let d002 = BrakedownParams {
+        alpha: 0.11,
+        r: 1.0 / 0.704,
+        c: 8,
+        d: 21,
+        n0,
+    };
+    let d007 = BrakedownParams {
+        alpha: 0.238,
+        r: 1.0 / 0.581,
+        c: 13,
+        d: 14,
+        n0,
+    };
 
     if run("bolt") {
         eprintln!("[1/7] Bolt (sketch code: expander + RS + Merkle) — CPU");
@@ -3497,16 +4061,46 @@ fn main() {
     }
 
     // Standalone sumcheck benchmarks
-    if run("sumcheck-32-23") { eprintln!("\n[SC32-23] Sumcheck GF(2^32) 2^23"); bench_sumcheck_32_23(); }
-    if run("sumcheck-32-24") { eprintln!("\n[SC32-24] Sumcheck GF(2^32) 2^24"); bench_sumcheck_32_24(); }
-    if run("sumcheck-32-25") { eprintln!("\n[SC32-25] Sumcheck GF(2^32) 2^25"); bench_sumcheck_32_25(); }
-    if run("sumcheck-128-23") { eprintln!("\n[SC128-23] Sumcheck GF(2^128) 2^23"); bench_sumcheck_128_23(); }
-    if run("sumcheck-128-24") { eprintln!("\n[SC128-24] Sumcheck GF(2^128) 2^24"); bench_sumcheck_128_24(); }
-    if run("sumcheck-128-25") { eprintln!("\n[SC128-25] Sumcheck GF(2^128) 2^25"); bench_sumcheck_128_25(); }
-    if run("sumcheck-32-26") { eprintln!("\n[SC32-26] Sumcheck GF(2^32) 2^26"); bench_sumcheck_32_26(); }
-    if run("sumcheck-128-26") { eprintln!("\n[SC128-26] Sumcheck GF(2^128) 2^26"); bench_sumcheck_128_26(); }
-    if run("sumcheck-32-27") { eprintln!("\n[SC32-27] Sumcheck GF(2^32) 2^27"); bench_sumcheck_32_27(); }
-    if run("sumcheck-128-27") { eprintln!("\n[SC128-27] Sumcheck GF(2^128) 2^27"); bench_sumcheck_128_27(); }
+    if run("sumcheck-32-23") {
+        eprintln!("\n[SC32-23] Sumcheck GF(2^32) 2^23");
+        bench_sumcheck_32_23();
+    }
+    if run("sumcheck-32-24") {
+        eprintln!("\n[SC32-24] Sumcheck GF(2^32) 2^24");
+        bench_sumcheck_32_24();
+    }
+    if run("sumcheck-32-25") {
+        eprintln!("\n[SC32-25] Sumcheck GF(2^32) 2^25");
+        bench_sumcheck_32_25();
+    }
+    if run("sumcheck-128-23") {
+        eprintln!("\n[SC128-23] Sumcheck GF(2^128) 2^23");
+        bench_sumcheck_128_23();
+    }
+    if run("sumcheck-128-24") {
+        eprintln!("\n[SC128-24] Sumcheck GF(2^128) 2^24");
+        bench_sumcheck_128_24();
+    }
+    if run("sumcheck-128-25") {
+        eprintln!("\n[SC128-25] Sumcheck GF(2^128) 2^25");
+        bench_sumcheck_128_25();
+    }
+    if run("sumcheck-32-26") {
+        eprintln!("\n[SC32-26] Sumcheck GF(2^32) 2^26");
+        bench_sumcheck_32_26();
+    }
+    if run("sumcheck-128-26") {
+        eprintln!("\n[SC128-26] Sumcheck GF(2^128) 2^26");
+        bench_sumcheck_128_26();
+    }
+    if run("sumcheck-32-27") {
+        eprintln!("\n[SC32-27] Sumcheck GF(2^32) 2^27");
+        bench_sumcheck_32_27();
+    }
+    if run("sumcheck-128-27") {
+        eprintln!("\n[SC128-27] Sumcheck GF(2^128) 2^27");
+        bench_sumcheck_128_27();
+    }
 
     #[cfg(all(target_os = "macos", feature = "metal_gpu"))]
     if run("brakedown-metal") || (run_all && use_metal) {

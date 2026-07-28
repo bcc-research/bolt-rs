@@ -7,7 +7,7 @@
 //! Data is stored as ColMajorMatrix<BinaryElem32> (same 4-byte layout as Gf2p32Direct).
 
 use super::ExpanderMatrix;
-use crate::binary_fields::{BinaryElem8, BinaryElem32};
+use crate::binary_fields::{BinaryElem32, BinaryElem8};
 use crate::extension_fields::ConwayGf8;
 use crate::matrix::ColMajorMatrix;
 
@@ -47,13 +47,19 @@ unsafe fn prefetch_l2(_ptr: *const u8) {}
 #[inline(always)]
 unsafe fn prefetch_column_l1(ptr: *const u8, byte_stride: usize) {
     let mut off = 0;
-    while off < byte_stride { prefetch_l1(ptr.add(off)); off += CACHE_LINE_SIZE; }
+    while off < byte_stride {
+        prefetch_l1(ptr.add(off));
+        off += CACHE_LINE_SIZE;
+    }
 }
 
 #[inline(always)]
 unsafe fn prefetch_column_l2(ptr: *const u8, byte_stride: usize) {
     let mut off = 0;
-    while off < byte_stride { prefetch_l2(ptr.add(off)); off += CACHE_LINE_SIZE; }
+    while off < byte_stride {
+        prefetch_l2(ptr.add(off));
+        off += CACHE_LINE_SIZE;
+    }
 }
 
 impl ExpanderMatrix<BinaryElem8> {
@@ -64,10 +70,7 @@ impl ExpanderMatrix<BinaryElem8> {
     /// ColMajorMatrix<BinaryElem32> (same byte layout as Gf2p32Direct).
     ///
     /// L1/L2 prefetching, Rayon parallel over constraints.
-    pub fn encode_matrix_ext_field_8(
-        &self,
-        mat: &mut ColMajorMatrix<BinaryElem32>,
-    ) {
+    pub fn encode_matrix_ext_field_8(&self, mat: &mut ColMajorMatrix<BinaryElem32>) {
         use rayon::prelude::*;
 
         let nrows = mat.num_rows();
@@ -87,51 +90,54 @@ impl ExpanderMatrix<BinaryElem8> {
         let pf = cache.prefetch_config(col_stride, nrows * 8);
         let prefetch_depth = pf.l1_depth;
 
-        constraints.par_iter().enumerate().for_each(|(ci, constraint)| {
-            // Accumulator: nrows × u64, each holding 4 × 16-bit GF(2^8) partial products.
-            let mut acc = vec![0u64; nrows];
-            let parity_off = (msg_len + ci) * nrows;
-            unsafe {
-                let parity_ptr = (data_addr as *mut u32).add(parity_off);
-                let acc_ptr = acc.as_mut_ptr();
+        constraints
+            .par_iter()
+            .enumerate()
+            .for_each(|(ci, constraint)| {
+                // Accumulator: nrows × u64, each holding 4 × 16-bit GF(2^8) partial products.
+                let mut acc = vec![0u64; nrows];
+                let parity_off = (msg_len + ci) * nrows;
+                unsafe {
+                    let parity_ptr = (data_addr as *mut u32).add(parity_off);
+                    let acc_ptr = acc.as_mut_ptr();
 
-                prefetch_column_l1(parity_ptr as *const u8, col_stride);
-                prefetch_column_l1(acc_ptr as *const u8, nrows * 8);
+                    prefetch_column_l1(parity_ptr as *const u8, col_stride);
+                    prefetch_column_l1(acc_ptr as *const u8, nrows * 8);
 
-                let ramp = constraint.len().min(prefetch_depth);
-                for i in 0..ramp {
-                    let col_ptr = (data_addr as *const u8).add(constraint[i].0 * col_stride);
-                    prefetch_column_l1(col_ptr, col_stride);
-                }
-
-                let d = constraint.len();
-                for (entry_idx, &(idx, coeff)) in constraint.iter().enumerate() {
-                    let src_ptr = (data_addr as *const u32).add(idx * nrows);
-
-                    if entry_idx + prefetch_depth < d {
-                        let ahead_idx = constraint[entry_idx + prefetch_depth].0;
-                        let ahead_ptr = (data_addr as *const u8).add(ahead_idx * col_stride);
-                        prefetch_column_l1(ahead_ptr, col_stride);
+                    let ramp = constraint.len().min(prefetch_depth);
+                    for i in 0..ramp {
+                        let col_ptr = (data_addr as *const u8).add(constraint[i].0 * col_stride);
+                        prefetch_column_l1(col_ptr, col_stride);
                     }
 
-                    if pf.l2_depth > 0
-                        && entry_idx < pf.l2_depth
-                        && ci + 1 < num_constraints
-                        && entry_idx < constraints[ci + 1].len()
-                    {
-                        let next_idx = constraints[ci + 1][entry_idx].0;
-                        let next_ptr = (data_addr as *const u8).add(next_idx * col_stride);
-                        prefetch_column_l2(next_ptr, col_stride);
+                    let d = constraint.len();
+                    for (entry_idx, &(idx, coeff)) in constraint.iter().enumerate() {
+                        let src_ptr = (data_addr as *const u32).add(idx * nrows);
+
+                        if entry_idx + prefetch_depth < d {
+                            let ahead_idx = constraint[entry_idx + prefetch_depth].0;
+                            let ahead_ptr = (data_addr as *const u8).add(ahead_idx * col_stride);
+                            prefetch_column_l1(ahead_ptr, col_stride);
+                        }
+
+                        if pf.l2_depth > 0
+                            && entry_idx < pf.l2_depth
+                            && ci + 1 < num_constraints
+                            && entry_idx < constraints[ci + 1].len()
+                        {
+                            let next_idx = constraints[ci + 1][entry_idx].0;
+                            let next_ptr = (data_addr as *const u8).add(next_idx * col_stride);
+                            prefetch_column_l2(next_ptr, col_stride);
+                        }
+
+                        let coeff_raw = coeff.0 .0;
+                        ext_clmul_accumulate(acc_ptr, src_ptr, coeff_raw, nrows);
                     }
 
-                    let coeff_raw = coeff.0.0;
-                    ext_clmul_accumulate(acc_ptr, src_ptr, coeff_raw, nrows);
+                    // Reduce 4 × 16-bit slots to 4 × 8-bit GF(2^8), XOR into parity.
+                    ext_reduce_acc_to_parity(parity_ptr, acc_ptr, nrows);
                 }
-
-                // Reduce 4 × 16-bit slots to 4 × 8-bit GF(2^8), XOR into parity.
-                ext_reduce_acc_to_parity(parity_ptr, acc_ptr, nrows);
-            }
-        });
+            });
     }
 }
 
@@ -157,42 +163,55 @@ impl ExpanderMatrix<ConwayGf8> {
         let pf = cache.prefetch_config(col_stride, nrows * 8);
         let prefetch_depth = pf.l1_depth;
 
-        constraints.par_iter().enumerate().for_each(|(ci, constraint)| {
-            let mut acc = vec![0u64; nrows];
-            let parity_off = (msg_len + ci) * nrows;
-            unsafe {
-                let parity_ptr = (data_addr as *mut u32).add(parity_off);
-                let acc_ptr = acc.as_mut_ptr();
+        constraints
+            .par_iter()
+            .enumerate()
+            .for_each(|(ci, constraint)| {
+                let mut acc = vec![0u64; nrows];
+                let parity_off = (msg_len + ci) * nrows;
+                unsafe {
+                    let parity_ptr = (data_addr as *mut u32).add(parity_off);
+                    let acc_ptr = acc.as_mut_ptr();
 
-                prefetch_column_l1(parity_ptr as *const u8, col_stride);
-                prefetch_column_l1(acc_ptr as *const u8, nrows * 8);
+                    prefetch_column_l1(parity_ptr as *const u8, col_stride);
+                    prefetch_column_l1(acc_ptr as *const u8, nrows * 8);
 
-                let ramp = constraint.len().min(prefetch_depth);
-                for i in 0..ramp {
-                    let col_ptr = (data_addr as *const u8).add(constraint[i].0 * col_stride);
-                    prefetch_column_l1(col_ptr, col_stride);
-                }
-
-                let d = constraint.len();
-                for (entry_idx, &(idx, coeff)) in constraint.iter().enumerate() {
-                    let src_ptr = (data_addr as *const u32).add(idx * nrows);
-
-                    if entry_idx + prefetch_depth < d {
-                        let ahead_idx = constraint[entry_idx + prefetch_depth].0;
-                        prefetch_column_l1((data_addr as *const u8).add(ahead_idx * col_stride), col_stride);
-                    }
-                    if pf.l2_depth > 0 && entry_idx < pf.l2_depth && ci + 1 < num_constraints && entry_idx < constraints[ci + 1].len() {
-                        let next_idx = constraints[ci + 1][entry_idx].0;
-                        prefetch_column_l2((data_addr as *const u8).add(next_idx * col_stride), col_stride);
+                    let ramp = constraint.len().min(prefetch_depth);
+                    for i in 0..ramp {
+                        let col_ptr = (data_addr as *const u8).add(constraint[i].0 * col_stride);
+                        prefetch_column_l1(col_ptr, col_stride);
                     }
 
-                    let coeff_raw = coeff.0; // ConwayGf8 → raw byte
-                    ext_clmul_accumulate(acc_ptr, src_ptr, coeff_raw, nrows);
-                }
+                    let d = constraint.len();
+                    for (entry_idx, &(idx, coeff)) in constraint.iter().enumerate() {
+                        let src_ptr = (data_addr as *const u32).add(idx * nrows);
 
-                ext_reduce_acc_to_parity(parity_ptr, acc_ptr, nrows);
-            }
-        });
+                        if entry_idx + prefetch_depth < d {
+                            let ahead_idx = constraint[entry_idx + prefetch_depth].0;
+                            prefetch_column_l1(
+                                (data_addr as *const u8).add(ahead_idx * col_stride),
+                                col_stride,
+                            );
+                        }
+                        if pf.l2_depth > 0
+                            && entry_idx < pf.l2_depth
+                            && ci + 1 < num_constraints
+                            && entry_idx < constraints[ci + 1].len()
+                        {
+                            let next_idx = constraints[ci + 1][entry_idx].0;
+                            prefetch_column_l2(
+                                (data_addr as *const u8).add(next_idx * col_stride),
+                                col_stride,
+                            );
+                        }
+
+                        let coeff_raw = coeff.0; // ConwayGf8 → raw byte
+                        ext_clmul_accumulate(acc_ptr, src_ptr, coeff_raw, nrows);
+                    }
+
+                    ext_reduce_acc_to_parity(parity_ptr, acc_ptr, nrows);
+                }
+            });
     }
 }
 
@@ -202,10 +221,16 @@ impl ExpanderMatrix<ConwayGf8> {
 /// CLMUL with 8-bit coeff, XOR into acc[row].
 fn ext_clmul_accumulate(acc: *mut u64, src: *const u32, coeff: u8, nrows: usize) {
     #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq"))]
-    unsafe { ext_clmul_accumulate_x86(acc, src, coeff, nrows); return; }
+    unsafe {
+        ext_clmul_accumulate_x86(acc, src, coeff, nrows);
+        return;
+    }
 
     #[cfg(target_arch = "aarch64")]
-    unsafe { ext_clmul_accumulate_arm(acc, src, coeff, nrows); return; }
+    unsafe {
+        ext_clmul_accumulate_arm(acc, src, coeff, nrows);
+        return;
+    }
 
     #[cfg(not(any(
         all(target_arch = "x86_64", target_feature = "pclmulqdq"),
@@ -222,7 +247,11 @@ fn ext_clmul_accumulate(acc: *mut u64, src: *const u32, coeff: u8, nrows: usize)
                     | (((val >> 24) & 0xFF) as u64) << 48;
                 // Software carryless multiply 8×64
                 let mut prod = 0u64;
-                for i in 0..8 { if (coeff >> i) & 1 != 0 { prod ^= expanded << i; } }
+                for i in 0..8 {
+                    if (coeff >> i) & 1 != 0 {
+                        prod ^= expanded << i;
+                    }
+                }
                 *acc.add(r) ^= prod;
             }
         }
@@ -232,10 +261,16 @@ fn ext_clmul_accumulate(acc: *mut u64, src: *const u32, coeff: u8, nrows: usize)
 /// Reduce acc (4×16-bit slots per u64) → 4×8-bit GF(2^8), XOR into parity column.
 fn ext_reduce_acc_to_parity(parity: *mut u32, acc: *const u64, nrows: usize) {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    unsafe { ext_reduce_acc_to_parity_x86(parity, acc, nrows); return; }
+    unsafe {
+        ext_reduce_acc_to_parity_x86(parity, acc, nrows);
+        return;
+    }
 
     #[cfg(target_arch = "aarch64")]
-    unsafe { ext_reduce_acc_to_parity_arm(parity, acc, nrows); return; }
+    unsafe {
+        ext_reduce_acc_to_parity_arm(parity, acc, nrows);
+        return;
+    }
 
     #[cfg(not(any(
         all(target_arch = "x86_64", target_feature = "sse2"),
@@ -248,7 +283,8 @@ fn ext_reduce_acc_to_parity(parity: *mut u32, acc: *const u64, nrows: usize) {
             let b1 = mod_conway_8(((val >> 16) & 0xFFFF) as u16);
             let b2 = mod_conway_8(((val >> 32) & 0xFFFF) as u16);
             let b3 = mod_conway_8((val >> 48) as u16);
-            let reduced = b0 as u32 | ((b1 as u32) << 8) | ((b2 as u32) << 16) | ((b3 as u32) << 24);
+            let reduced =
+                b0 as u32 | ((b1 as u32) << 8) | ((b2 as u32) << 16) | ((b3 as u32) << 24);
             *parity.add(r) ^= reduced;
         }
     }
@@ -320,7 +356,10 @@ unsafe fn ext_reduce_acc_to_parity_x86(parity: *mut u32, acc: *const u64, nrows:
 /// Conway polynomial: x^8+x^4+x^3+x^2+1 (0x11D), R = 0x1D.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[inline(always)]
-unsafe fn ext_barrett_reduce_x86(val: std::arch::x86_64::__m128i, mask_ff: std::arch::x86_64::__m128i) -> u32 {
+unsafe fn ext_barrett_reduce_x86(
+    val: std::arch::x86_64::__m128i,
+    mask_ff: std::arch::x86_64::__m128i,
+) -> u32 {
     use std::arch::x86_64::*;
 
     let hi = _mm_srli_epi16(val, 8);
@@ -357,8 +396,14 @@ unsafe fn ext_clmul_accumulate_arm(acc: *mut u64, src: *const u32, coeff: u8, nr
         let s1 = *src.add(row + 1) as u64;
 
         // Zero-extend bytes: use NEON
-        let d0 = vget_lane_u64(vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s0)))), 0);
-        let d1 = vget_lane_u64(vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s1)))), 0);
+        let d0 = vget_lane_u64(
+            vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s0)))),
+            0,
+        );
+        let d1 = vget_lane_u64(
+            vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s1)))),
+            0,
+        );
 
         let p0 = vmull_p64(c, d0);
         let p1 = vmull_p64(c, d1);
@@ -368,7 +413,10 @@ unsafe fn ext_clmul_accumulate_arm(acc: *mut u64, src: *const u32, coeff: u8, nr
     }
     if row < nrows {
         let s = *src.add(row) as u64;
-        let d = vget_lane_u64(vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s)))), 0);
+        let d = vget_lane_u64(
+            vreinterpret_u64_u16(vget_low_u16(vmovl_u8(vcreate_u8(s)))),
+            0,
+        );
         let p = vmull_p64(c, d);
         *acc.add(row) ^= vgetq_lane_u64(vreinterpretq_u64_p128(p), 0);
     }

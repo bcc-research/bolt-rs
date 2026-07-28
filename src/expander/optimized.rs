@@ -67,7 +67,11 @@ unsafe fn prefetch_column_l2(ptr: *const u8, byte_stride: usize) {
 // --- CLMUL helpers ---
 
 /// 4-wide x86_64 CLMUL accumulate for ILP.
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "sse2"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "pclmulqdq",
+    target_feature = "sse2"
+))]
 #[inline(always)]
 unsafe fn clmul_accumulate_x86(
     acc: *mut u64,
@@ -93,18 +97,20 @@ unsafe fn clmul_accumulate_x86(
 
         let acc_01 = _mm_loadu_si128(acc.add(row) as *const __m128i);
         let acc_23 = _mm_loadu_si128(acc.add(row + 2) as *const __m128i);
-        _mm_storeu_si128(acc.add(row) as *mut __m128i, _mm_xor_si128(acc_01, prods_01));
-        _mm_storeu_si128(acc.add(row + 2) as *mut __m128i, _mm_xor_si128(acc_23, prods_23));
+        _mm_storeu_si128(
+            acc.add(row) as *mut __m128i,
+            _mm_xor_si128(acc_01, prods_01),
+        );
+        _mm_storeu_si128(
+            acc.add(row + 2) as *mut __m128i,
+            _mm_xor_si128(acc_23, prods_23),
+        );
 
         row += 4;
     }
     while row < n {
         let s = *src_ptr.add(row) as u64;
-        let prod = _mm_clmulepi64_si128(
-            _mm_set_epi64x(0, s as i64),
-            coeff_vec,
-            0x00,
-        );
+        let prod = _mm_clmulepi64_si128(_mm_set_epi64x(0, s as i64), coeff_vec, 0x00);
         *acc.add(row) ^= _mm_cvtsi128_si64(prod) as u64;
         row += 1;
     }
@@ -113,13 +119,9 @@ unsafe fn clmul_accumulate_x86(
 /// x86_64 SIMD reduction: 64-bit accumulators → 32-bit GF(2^32) via mod_irreducible_32.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[inline(always)]
-unsafe fn reduce_acc_to_parity_x86(
-    parity_ptr: *mut u32,
-    acc: *const u64,
-    n: usize,
-) {
-    use std::arch::x86_64::*;
+unsafe fn reduce_acc_to_parity_x86(parity_ptr: *mut u32, acc: *const u64, n: usize) {
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::x86_64::*;
 
     let mut row = 0usize;
     while row + 4 <= n {
@@ -152,7 +154,7 @@ unsafe fn reduce_acc_to_parity_x86(
 
         row += 4;
     }
-    use crate::binary_fields::{BinaryElem32, BinaryPoly64, mod_irreducible_32};
+    use crate::binary_fields::{mod_irreducible_32, BinaryElem32, BinaryPoly64};
     while row < n {
         let val = *acc.add(row);
         let reduced = mod_irreducible_32(BinaryPoly64(val));
@@ -165,13 +167,9 @@ unsafe fn reduce_acc_to_parity_x86(
 /// aarch64 NEON reduction: 64-bit accumulators → 32-bit GF(2^32).
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-unsafe fn reduce_acc_to_parity_arm(
-    parity_ptr: *mut u32,
-    acc: *const u64,
-    n: usize,
-) {
-    use std::arch::aarch64::*;
+unsafe fn reduce_acc_to_parity_arm(parity_ptr: *mut u32, acc: *const u64, n: usize) {
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::aarch64::*;
 
     let mut row = 0usize;
     while row + 4 <= n {
@@ -181,7 +179,12 @@ unsafe fn reduce_acc_to_parity_arm(
         let a3 = *acc.add(row + 3);
 
         let lo_arr = [a0 as u32, a1 as u32, a2 as u32, a3 as u32];
-        let hi_arr = [(a0 >> 32) as u32, (a1 >> 32) as u32, (a2 >> 32) as u32, (a3 >> 32) as u32];
+        let hi_arr = [
+            (a0 >> 32) as u32,
+            (a1 >> 32) as u32,
+            (a2 >> 32) as u32,
+            (a3 >> 32) as u32,
+        ];
         let lo = vld1q_u32(lo_arr.as_ptr());
         let hi = vld1q_u32(hi_arr.as_ptr());
 
@@ -191,7 +194,7 @@ unsafe fn reduce_acc_to_parity_arm(
 
         row += 4;
     }
-    use crate::binary_fields::{BinaryElem32, BinaryPoly64, mod_irreducible_32};
+    use crate::binary_fields::{mod_irreducible_32, BinaryElem32, BinaryPoly64};
     while row < n {
         let val = *acc.add(row);
         let reduced = mod_irreducible_32(BinaryPoly64(val));
@@ -206,24 +209,23 @@ unsafe fn reduce_acc_to_parity_arm(
 /// 8-bit×32-bit CLMUL via vmull_p8 + byte shuffle on aarch64.
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-unsafe fn clmul_accumulate_arm_8bit(
-    acc: *mut u64,
-    src_ptr: *const u32,
-    coeff_u8: u8,
-    n: usize,
-) {
+unsafe fn clmul_accumulate_arm_8bit(acc: *mut u64, src_ptr: *const u32, coeff_u8: u8, n: usize) {
     use std::arch::aarch64::*;
 
     let coeff_vec = vdup_n_p8(coeff_u8);
 
-    let idx_a = vld1q_u8([
-        0u8, 1, 3, 5, 7, 0xFF, 0xFF, 0xFF,
-        8, 9, 11, 13, 15, 0xFF, 0xFF, 0xFF,
-    ].as_ptr());
-    let idx_b = vld1q_u8([
-        0xFFu8, 2, 4, 6, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 10, 12, 14, 0xFF, 0xFF, 0xFF, 0xFF,
-    ].as_ptr());
+    let idx_a = vld1q_u8(
+        [
+            0u8, 1, 3, 5, 7, 0xFF, 0xFF, 0xFF, 8, 9, 11, 13, 15, 0xFF, 0xFF, 0xFF,
+        ]
+        .as_ptr(),
+    );
+    let idx_b = vld1q_u8(
+        [
+            0xFFu8, 2, 4, 6, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 10, 12, 14, 0xFF, 0xFF, 0xFF, 0xFF,
+        ]
+        .as_ptr(),
+    );
 
     let mut row = 0usize;
     while row + 2 <= n {
@@ -249,7 +251,11 @@ unsafe fn clmul_accumulate_arm_8bit(
 }
 
 /// 8-bit×32-bit CLMUL on x86_64 (delegates to 32-bit PCLMULQDQ helper).
-#[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "sse2"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "pclmulqdq",
+    target_feature = "sse2"
+))]
 #[inline(always)]
 unsafe fn clmul_accumulate_x86_8bit(
     acc: *mut u64,
@@ -284,8 +290,8 @@ impl ExpanderMatrix<crate::binary_fields::BinaryElem8> {
         mat: &mut crate::matrix::ColMajorMatrix<crate::binary_fields::BinaryElem32>,
         pf: crate::cache_info::PrefetchConfig,
     ) {
-        use rayon::prelude::*;
         use crate::binary_fields::BinaryElem32;
+        use rayon::prelude::*;
 
         let num_constraints = self.constraints.len();
         let n = mat.num_rows();
@@ -340,8 +346,12 @@ impl ExpanderMatrix<crate::binary_fields::BinaryElem8> {
                             prefetch_column_l2(next_ptr, byte_stride);
                         }
 
-                        let coeff_raw = coeff.0.0;
-                        #[cfg(all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "sse2"))]
+                        let coeff_raw = coeff.0 .0;
+                        #[cfg(all(
+                            target_arch = "x86_64",
+                            target_feature = "pclmulqdq",
+                            target_feature = "sse2"
+                        ))]
                         {
                             let coeff_vec = std::arch::x86_64::_mm_set1_epi64x(coeff_raw as i64);
                             clmul_accumulate_x86_8bit(acc_ptr, src_ptr, coeff_vec, n);
@@ -351,7 +361,11 @@ impl ExpanderMatrix<crate::binary_fields::BinaryElem8> {
                             clmul_accumulate_arm_8bit(acc_ptr, src_ptr, coeff_raw, n);
                         }
                         #[cfg(not(any(
-                            all(target_arch = "x86_64", target_feature = "pclmulqdq", target_feature = "sse2"),
+                            all(
+                                target_arch = "x86_64",
+                                target_feature = "pclmulqdq",
+                                target_feature = "sse2"
+                            ),
                             target_arch = "aarch64"
                         )))]
                         {

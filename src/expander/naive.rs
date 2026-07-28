@@ -1,5 +1,5 @@
-use crate::binary_fields::BinaryElem;
 use super::ExpanderMatrix;
+use crate::binary_fields::BinaryElem;
 
 impl<T: BinaryElem> ExpanderMatrix<T> {
     pub fn encode_matrix_inner_product_naive<D: BinaryElem>(

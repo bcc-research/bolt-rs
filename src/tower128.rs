@@ -12,7 +12,7 @@
 //!   p(y) = (y - γ)(y - γ^(2^32))(y - γ^(2^64))(y - γ^(2^96))
 //! (conjugates under Frobenius σ: x ↦ x^(2^32)).
 
-use crate::binary_fields::{BinaryElem, BinaryElem32, BinaryElem128};
+use crate::binary_fields::{BinaryElem, BinaryElem128, BinaryElem32};
 use std::ops::{Add, Mul};
 use std::sync::OnceLock;
 
@@ -45,9 +45,9 @@ fn minimal_poly_over_gf2_32(gamma: BinaryElem128) -> [BinaryElem128; 4] {
     //
     // In char 2, signs don't matter:
     let e1 = g0 + g1 + g2 + g3; // coeff of y^3
-    let e2 = g0*g1 + g0*g2 + g0*g3 + g1*g2 + g1*g3 + g2*g3; // coeff of y^2
-    let e3 = g0*g1*g2 + g0*g1*g3 + g0*g2*g3 + g1*g2*g3; // coeff of y
-    let e4 = g0*g1*g2*g3; // constant
+    let e2 = g0 * g1 + g0 * g2 + g0 * g3 + g1 * g2 + g1 * g3 + g2 * g3; // coeff of y^2
+    let e3 = g0 * g1 * g2 + g0 * g1 * g3 + g0 * g2 * g3 + g1 * g2 * g3; // coeff of y
+    let e4 = g0 * g1 * g2 * g3; // constant
 
     [e4, e3, e2, e1]
 }
@@ -150,7 +150,8 @@ fn tower_data() -> &'static TowerData {
         }
 
         for pivot in 0..128 {
-            let pr = (pivot..128).find(|&r| aug[r][pivot])
+            let pr = (pivot..128)
+                .find(|&r| aug[r][pivot])
                 .expect("tower basis matrix must be invertible — check irreducible");
             aug.swap(pivot, pr);
             for row in 0..128 {
@@ -181,13 +182,32 @@ fn tower_data() -> &'static TowerData {
         let min_poly: [BinaryElem32; 4] = std::array::from_fn(|i| {
             let tower_coeffs = inv_matrix_apply(&inv_matrix, coeffs_128[i]);
             // Verify it's a base field element (only coeff 0 nonzero)
-            debug_assert_eq!(tower_coeffs[1], BinaryElem32::zero(), "min_poly coeff {} has nonzero y^1", i);
-            debug_assert_eq!(tower_coeffs[2], BinaryElem32::zero(), "min_poly coeff {} has nonzero y^2", i);
-            debug_assert_eq!(tower_coeffs[3], BinaryElem32::zero(), "min_poly coeff {} has nonzero y^3", i);
+            debug_assert_eq!(
+                tower_coeffs[1],
+                BinaryElem32::zero(),
+                "min_poly coeff {} has nonzero y^1",
+                i
+            );
+            debug_assert_eq!(
+                tower_coeffs[2],
+                BinaryElem32::zero(),
+                "min_poly coeff {} has nonzero y^2",
+                i
+            );
+            debug_assert_eq!(
+                tower_coeffs[3],
+                BinaryElem32::zero(),
+                "min_poly coeff {} has nonzero y^3",
+                i
+            );
             tower_coeffs[0]
         });
 
-        TowerData { min_poly, gamma_pows, inv_matrix }
+        TowerData {
+            min_poly,
+            gamma_pows,
+            inv_matrix,
+        }
     })
 }
 
@@ -206,18 +226,34 @@ pub struct TowerGf128 {
 impl TowerGf128 {
     #[inline]
     pub fn zero() -> Self {
-        TowerGf128 { coeffs: [BinaryElem32::zero(); 4] }
+        TowerGf128 {
+            coeffs: [BinaryElem32::zero(); 4],
+        }
     }
 
     #[inline]
     pub fn one() -> Self {
-        TowerGf128 { coeffs: [BinaryElem32::one(), BinaryElem32::zero(), BinaryElem32::zero(), BinaryElem32::zero()] }
+        TowerGf128 {
+            coeffs: [
+                BinaryElem32::one(),
+                BinaryElem32::zero(),
+                BinaryElem32::zero(),
+                BinaryElem32::zero(),
+            ],
+        }
     }
 
     /// Free embedding from GF(2^32).
     #[inline]
     pub fn from_base(x: BinaryElem32) -> Self {
-        TowerGf128 { coeffs: [x, BinaryElem32::zero(), BinaryElem32::zero(), BinaryElem32::zero()] }
+        TowerGf128 {
+            coeffs: [
+                x,
+                BinaryElem32::zero(),
+                BinaryElem32::zero(),
+                BinaryElem32::zero(),
+            ],
+        }
     }
 }
 
@@ -245,13 +281,13 @@ impl Mul for TowerGf128 {
         let b = rhs.coeffs;
 
         // Schoolbook: degree-3 × degree-3 → degree-6
-        let c0 = a[0]*b[0];
-        let c1 = a[0]*b[1] + a[1]*b[0];
-        let c2 = a[0]*b[2] + a[1]*b[1] + a[2]*b[0];
-        let c3 = a[0]*b[3] + a[1]*b[2] + a[2]*b[1] + a[3]*b[0];
-        let c4 = a[1]*b[3] + a[2]*b[2] + a[3]*b[1];
-        let c5 = a[2]*b[3] + a[3]*b[2];
-        let c6 = a[3]*b[3];
+        let c0 = a[0] * b[0];
+        let c1 = a[0] * b[1] + a[1] * b[0];
+        let c2 = a[0] * b[2] + a[1] * b[1] + a[2] * b[0];
+        let c3 = a[0] * b[3] + a[1] * b[2] + a[2] * b[1] + a[3] * b[0];
+        let c4 = a[1] * b[3] + a[2] * b[2] + a[3] * b[1];
+        let c5 = a[2] * b[3] + a[3] * b[2];
+        let c6 = a[3] * b[3];
 
         // Reduce mod p(y) = y^4 + c3*y^3 + c2*y^2 + c1*y + c0
         // y^4 = c3*y^3 + c2*y^2 + c1*y + c0 (in char 2, + = -)
@@ -308,7 +344,9 @@ impl Mul for TowerGf128 {
         r[2] = r[2] + d * p2;
         r[3] = r[3] + d * p3;
 
-        TowerGf128 { coeffs: [r[0], r[1], r[2], r[3]] }
+        TowerGf128 {
+            coeffs: [r[0], r[1], r[2], r[3]],
+        }
     }
 }
 
@@ -342,8 +380,8 @@ impl Mul<BinaryElem32> for TowerGf128 {
 #[cfg(target_arch = "aarch64")]
 #[inline]
 fn tower_scalar_mul_neon(t: TowerGf128, scalar: BinaryElem32) -> TowerGf128 {
-    use std::arch::aarch64::*;
     use crate::binary_fields::simd_mod_irreducible_32_x4;
+    use std::arch::aarch64::*;
     unsafe {
         let s = scalar.to_u128() as u64;
         // 4 PMULL64 (32×32 → 64), one per coeff. The compiler should pipeline these.
@@ -523,22 +561,25 @@ pub fn partial_eval_tower_rlc(
         let one_plus_r = r + TowerGf128::one();
         for b in 0..len {
             let w = weights[b];
-            weights[b] = w * one_plus_r;          // bit = 0 contribution: 1+r
-            weights[b + len] = w * r;              // bit = 1 contribution: r
+            weights[b] = w * one_plus_r; // bit = 0 contribution: 1+r
+            weights[b + len] = w * r; // bit = 1 contribution: r
         }
         len <<= 1;
     }
 
     // Compute output via scalar tower mul.
-    (0..new_n).into_par_iter().map(|j| {
-        let mut acc = TowerGf128::zero();
-        for b in 0..num_weights {
-            let idx = j + b * new_n;
-            // Scalar mul: TowerGf128 × BinaryElem32 (4 base muls, no reduction).
-            acc = acc + weights[b] * evals[idx];
-        }
-        acc
-    }).collect()
+    (0..new_n)
+        .into_par_iter()
+        .map(|j| {
+            let mut acc = TowerGf128::zero();
+            for b in 0..num_weights {
+                let idx = j + b * new_n;
+                // Scalar mul: TowerGf128 × BinaryElem32 (4 base muls, no reduction).
+                acc = acc + weights[b] * evals[idx];
+            }
+            acc
+        })
+        .collect()
 }
 
 /// Specialized fast path for partial_eval_mixed when T=BinaryElem32, U=BinaryElem128.
@@ -555,7 +596,10 @@ pub fn partial_eval_mixed_32_to_128(
 ) -> Vec<BinaryElem128> {
     use rayon::prelude::*;
     let tower_result = partial_eval_tower_rlc_tiled_lut(evals, rs);
-    tower_result.par_iter().map(|&t| tower_to_mono_lut(t)).collect()
+    tower_result
+        .par_iter()
+        .map(|&t| tower_to_mono_lut(t))
+        .collect()
 }
 
 /// LUT-based tiled version: exploits that `w` is constant across the inner
@@ -594,57 +638,61 @@ pub fn partial_eval_tower_rlc_tiled_lut(
     let mut output = vec![TowerGf128::zero(); new_n];
     let block_size = BLOCK.min(new_n);
 
-    output.par_chunks_mut(block_size).enumerate().for_each(|(blk_idx, out_block)| {
-        let j_block = blk_idx * block_size;
-        let actual_block = out_block.len();
-        for o in out_block.iter_mut() { *o = TowerGf128::zero(); }
-
-        // Per-thread scratch LUT (16 KB), reused across b values.
-        // Layout: lut[byte_idx * 256 + byte_val] = w * (byte_val << (byte_idx*8))
-        let mut lut: [TowerGf128; 4 * 256] = [TowerGf128::zero(); 4 * 256];
-
-        for b in 0..num_weights {
-            let w = weights[b];
-            // Build LUT: for each byte_idx, doubling within the 256-entry table.
-            // lut[byte_idx][1] = w * α^(byte_idx*8), then doubling: [2v] = [v]*α, [2v+1] = [2v] + [byte_idx][1]
-            // Simpler: compute 32 base products w * α^0..α^31, then XOR-combine for each byte_val.
-            //
-            // Even simpler (and slightly slower to build but easier to read):
-            // for each byte_idx, byte_val: lut[byte_idx][byte_val] = w * scalar where
-            // scalar = byte_val << (byte_idx * 8).
-            //
-            // Optimized: lut[byte_idx][byte_val] = sum_{bit set in byte_val} w * α^(byte_idx*8 + bit)
-            // Precompute basis = [w * α^0, w * α^1, ..., w * α^31].
-            let mut basis = [TowerGf128::zero(); 32];
-            basis[0] = w;
-            for i in 1..32 {
-                basis[i] = basis[i - 1] * BinaryElem32::from_u128(2);
+    output
+        .par_chunks_mut(block_size)
+        .enumerate()
+        .for_each(|(blk_idx, out_block)| {
+            let j_block = blk_idx * block_size;
+            let actual_block = out_block.len();
+            for o in out_block.iter_mut() {
+                *o = TowerGf128::zero();
             }
-            // Build LUT via XOR combinations.
-            for byte_idx in 0..4 {
-                let off = byte_idx * 256;
-                lut[off] = TowerGf128::zero();
-                let bit_base = byte_idx * 8;
-                for byte_val in 1u32..256 {
-                    let lsb = byte_val.trailing_zeros() as usize;
-                    let prev = (byte_val & (byte_val - 1)) as usize;
-                    let bv = byte_val as usize;
-                    lut[off + bv] = lut[off + prev] + basis[bit_base + lsb];
+
+            // Per-thread scratch LUT (16 KB), reused across b values.
+            // Layout: lut[byte_idx * 256 + byte_val] = w * (byte_val << (byte_idx*8))
+            let mut lut: [TowerGf128; 4 * 256] = [TowerGf128::zero(); 4 * 256];
+
+            for b in 0..num_weights {
+                let w = weights[b];
+                // Build LUT: for each byte_idx, doubling within the 256-entry table.
+                // lut[byte_idx][1] = w * α^(byte_idx*8), then doubling: [2v] = [v]*α, [2v+1] = [2v] + [byte_idx][1]
+                // Simpler: compute 32 base products w * α^0..α^31, then XOR-combine for each byte_val.
+                //
+                // Even simpler (and slightly slower to build but easier to read):
+                // for each byte_idx, byte_val: lut[byte_idx][byte_val] = w * scalar where
+                // scalar = byte_val << (byte_idx * 8).
+                //
+                // Optimized: lut[byte_idx][byte_val] = sum_{bit set in byte_val} w * α^(byte_idx*8 + bit)
+                // Precompute basis = [w * α^0, w * α^1, ..., w * α^31].
+                let mut basis = [TowerGf128::zero(); 32];
+                basis[0] = w;
+                for i in 1..32 {
+                    basis[i] = basis[i - 1] * BinaryElem32::from_u128(2);
+                }
+                // Build LUT via XOR combinations.
+                for byte_idx in 0..4 {
+                    let off = byte_idx * 256;
+                    lut[off] = TowerGf128::zero();
+                    let bit_base = byte_idx * 8;
+                    for byte_val in 1u32..256 {
+                        let lsb = byte_val.trailing_zeros() as usize;
+                        let prev = (byte_val & (byte_val - 1)) as usize;
+                        let bv = byte_val as usize;
+                        lut[off + bv] = lut[off + prev] + basis[bit_base + lsb];
+                    }
+                }
+
+                let in_base = b * new_n + j_block;
+                for j_local in 0..actual_block {
+                    let s = evals[in_base + j_local].to_u128() as u32;
+                    let mul_result = lut[(s & 0xFF) as usize]
+                        + lut[256 + ((s >> 8) & 0xFF) as usize]
+                        + lut[512 + ((s >> 16) & 0xFF) as usize]
+                        + lut[768 + ((s >> 24) & 0xFF) as usize];
+                    out_block[j_local] = out_block[j_local] + mul_result;
                 }
             }
-
-            let in_base = b * new_n + j_block;
-            for j_local in 0..actual_block {
-                let s = evals[in_base + j_local].to_u128() as u32;
-                let mul_result =
-                    lut[(s & 0xFF) as usize]
-                  + lut[256 + ((s >> 8) & 0xFF) as usize]
-                  + lut[512 + ((s >> 16) & 0xFF) as usize]
-                  + lut[768 + ((s >> 24) & 0xFF) as usize];
-                out_block[j_local] = out_block[j_local] + mul_result;
-            }
-        }
-    });
+        });
     output
 }
 
@@ -690,19 +738,24 @@ pub fn partial_eval_tower_rlc_tiled(
     // Process output in BLOCK-sized chunks in parallel.
     let mut output = vec![TowerGf128::zero(); new_n];
     let block_size = BLOCK.min(new_n);
-    output.par_chunks_mut(block_size).enumerate().for_each(|(blk_idx, out_block)| {
-        let j_block = blk_idx * block_size;
-        let actual_block = out_block.len();
-        // Zero-init the block (already zero from vec! but just to be explicit)
-        for o in out_block.iter_mut() { *o = TowerGf128::zero(); }
-        for b in 0..num_weights {
-            let in_base = b * new_n + j_block;
-            let w = weights[b];
-            for j_local in 0..actual_block {
-                out_block[j_local] = out_block[j_local] + w * evals[in_base + j_local];
+    output
+        .par_chunks_mut(block_size)
+        .enumerate()
+        .for_each(|(blk_idx, out_block)| {
+            let j_block = blk_idx * block_size;
+            let actual_block = out_block.len();
+            // Zero-init the block (already zero from vec! but just to be explicit)
+            for o in out_block.iter_mut() {
+                *o = TowerGf128::zero();
             }
-        }
-    });
+            for b in 0..num_weights {
+                let in_base = b * new_n + j_block;
+                let w = weights[b];
+                for j_local in 0..actual_block {
+                    out_block[j_local] = out_block[j_local] + w * evals[in_base + j_local];
+                }
+            }
+        });
     output
 }
 
@@ -729,14 +782,32 @@ mod tests {
         let g2 = g * g;
         let g3 = g2 * g;
         let g4 = g3 * g;
-        let val = g4 + coeffs[3]*g3 + coeffs[2]*g2 + coeffs[1]*g + coeffs[0];
-        assert_eq!(val, BinaryElem128::zero(), "γ is not a root of its minimal poly!");
+        let val = g4 + coeffs[3] * g3 + coeffs[2] * g2 + coeffs[1] * g + coeffs[0];
+        assert_eq!(
+            val,
+            BinaryElem128::zero(),
+            "γ is not a root of its minimal poly!"
+        );
     }
 
     #[test]
     fn test_tower_add() {
-        let a = TowerGf128 { coeffs: [BinaryElem32::from_u128(1), BinaryElem32::from_u128(2), BinaryElem32::from_u128(3), BinaryElem32::from_u128(4)] };
-        let b = TowerGf128 { coeffs: [BinaryElem32::from_u128(5), BinaryElem32::from_u128(6), BinaryElem32::from_u128(7), BinaryElem32::from_u128(8)] };
+        let a = TowerGf128 {
+            coeffs: [
+                BinaryElem32::from_u128(1),
+                BinaryElem32::from_u128(2),
+                BinaryElem32::from_u128(3),
+                BinaryElem32::from_u128(4),
+            ],
+        };
+        let b = TowerGf128 {
+            coeffs: [
+                BinaryElem32::from_u128(5),
+                BinaryElem32::from_u128(6),
+                BinaryElem32::from_u128(7),
+                BinaryElem32::from_u128(8),
+            ],
+        };
         let c = a + b;
         assert_eq!(c.coeffs[0], BinaryElem32::from_u128(1 ^ 5));
         assert_eq!(c.coeffs[1], BinaryElem32::from_u128(2 ^ 6));
@@ -744,7 +815,14 @@ mod tests {
 
     #[test]
     fn test_tower_mul_by_one() {
-        let a = TowerGf128 { coeffs: [BinaryElem32::from_u128(0x12345678), BinaryElem32::from_u128(0xDEADBEEF), BinaryElem32::from_u128(0xCAFEBABE), BinaryElem32::from_u128(0x01020304)] };
+        let a = TowerGf128 {
+            coeffs: [
+                BinaryElem32::from_u128(0x12345678),
+                BinaryElem32::from_u128(0xDEADBEEF),
+                BinaryElem32::from_u128(0xCAFEBABE),
+                BinaryElem32::from_u128(0x01020304),
+            ],
+        };
         let one = TowerGf128::one();
         assert_eq!(a * one, a);
         assert_eq!(one * a, a);
@@ -775,7 +853,10 @@ mod tests {
             };
             let tower_prod = tower_to_mono(a * b);
             let mono_prod = tower_to_mono(a) * tower_to_mono(b);
-            assert_eq!(tower_prod, mono_prod, "isomorphism doesn't preserve multiplication");
+            assert_eq!(
+                tower_prod, mono_prod,
+                "isomorphism doesn't preserve multiplication"
+            );
         }
     }
 
@@ -824,10 +905,9 @@ mod tests {
                 coeffs: [rng.random(), rng.random(), rng.random(), rng.random()],
             };
             let s: BinaryElem32 = rng.random();
-            let via_op = t * s;                            // hits NEON on aarch64
-            let via_ref = tower_scalar_mul_ref(t, s);      // pure portable
-            assert_eq!(via_op, via_ref,
-                "scalar mul mismatch: t={:?}, s={:?}", t, s);
+            let via_op = t * s; // hits NEON on aarch64
+            let via_ref = tower_scalar_mul_ref(t, s); // pure portable
+            assert_eq!(via_op, via_ref, "scalar mul mismatch: t={:?}, s={:?}", t, s);
         }
     }
 
@@ -848,7 +928,8 @@ mod tests {
                 let fast = partial_eval_mixed::<BinaryElem32, BinaryElem128>(&evals, &challenges);
 
                 // Manual generic computation (slow path equivalent)
-                let mut buf: Vec<BinaryElem128> = evals.iter().map(|&t| BinaryElem128::from(t)).collect();
+                let mut buf: Vec<BinaryElem128> =
+                    evals.iter().map(|&t| BinaryElem128::from(t)).collect();
                 for &r in &challenges {
                     let half = buf.len() / 2;
                     let mut next = vec![BinaryElem128::zero(); half];
@@ -861,8 +942,11 @@ mod tests {
                 }
                 let slow = MultiLinearPoly::new(buf);
 
-                assert_eq!(fast.evals, slow.evals,
-                    "fast vs slow mismatch at log_n={}, k={}", log_n, k);
+                assert_eq!(
+                    fast.evals, slow.evals,
+                    "fast vs slow mismatch at log_n={}, k={}",
+                    log_n, k
+                );
             }
         }
     }
@@ -878,8 +962,16 @@ mod tests {
                 let untiled = partial_eval_tower_rlc(&evals, &challenges);
                 let tiled = partial_eval_tower_rlc_tiled(&evals, &challenges);
                 let tiled_lut = partial_eval_tower_rlc_tiled_lut(&evals, &challenges);
-                assert_eq!(untiled, tiled, "tiled vs untiled mismatch at log_n={}, k={}", log_n, k);
-                assert_eq!(untiled, tiled_lut, "tiled_lut vs untiled mismatch at log_n={}, k={}", log_n, k);
+                assert_eq!(
+                    untiled, tiled,
+                    "tiled vs untiled mismatch at log_n={}, k={}",
+                    log_n, k
+                );
+                assert_eq!(
+                    untiled, tiled_lut,
+                    "tiled_lut vs untiled mismatch at log_n={}, k={}",
+                    log_n, k
+                );
             }
         }
     }
@@ -893,11 +985,16 @@ mod tests {
             let evals: Vec<BinaryElem32> = (0..n).map(|_| rng.random()).collect();
             for k in 1..=log_n {
                 let challenges: Vec<BinaryElem128> = (0..k).map(|_| rng.random()).collect();
-                let mono_result = partial_eval_mixed::<BinaryElem32, BinaryElem128>(&evals, &challenges);
+                let mono_result =
+                    partial_eval_mixed::<BinaryElem32, BinaryElem128>(&evals, &challenges);
                 let tower_result = partial_eval_tower_rlc(&evals, &challenges);
-                let tower_iso: Vec<BinaryElem128> = tower_result.iter().map(|&t| tower_to_mono_lut(t)).collect();
-                assert_eq!(mono_result.evals, tower_iso,
-                    "tower RLC mismatch at log_n={}, k={}", log_n, k);
+                let tower_iso: Vec<BinaryElem128> =
+                    tower_result.iter().map(|&t| tower_to_mono_lut(t)).collect();
+                assert_eq!(
+                    mono_result.evals, tower_iso,
+                    "tower RLC mismatch at log_n={}, k={}",
+                    log_n, k
+                );
             }
         }
     }

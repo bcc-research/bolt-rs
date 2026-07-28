@@ -6,7 +6,7 @@
 pub mod csr;
 pub mod shader;
 
-pub use csr::{CsrConstraints8, CsrConstraints32, CsrConstraintsConway8};
+pub use csr::{CsrConstraints32, CsrConstraints8, CsrConstraintsConway8};
 
 use metal::*;
 use std::sync::{Mutex, OnceLock};
@@ -27,7 +27,11 @@ struct HashScratch {
 
 impl HashScratch {
     const fn new() -> Self {
-        Self { out_buf: None, out_cap: 0, params_buf: None }
+        Self {
+            out_buf: None,
+            out_cap: 0,
+            params_buf: None,
+        }
     }
 }
 
@@ -59,9 +63,22 @@ fn lut4_build(coeff: u32) -> [u64; 16] {
     let s2 = a << 2;
     let s3 = a << 3;
     [
-        0, s0, s1, s0 ^ s1, s2, s0 ^ s2, s1 ^ s2, s0 ^ s1 ^ s2,
-        s3, s0 ^ s3, s1 ^ s3, s0 ^ s1 ^ s3, s2 ^ s3, s0 ^ s2 ^ s3,
-        s1 ^ s2 ^ s3, s0 ^ s1 ^ s2 ^ s3,
+        0,
+        s0,
+        s1,
+        s0 ^ s1,
+        s2,
+        s0 ^ s2,
+        s1 ^ s2,
+        s0 ^ s1 ^ s2,
+        s3,
+        s0 ^ s3,
+        s1 ^ s3,
+        s0 ^ s1 ^ s3,
+        s2 ^ s3,
+        s0 ^ s2 ^ s3,
+        s1 ^ s2 ^ s3,
+        s0 ^ s1 ^ s2 ^ s3,
     ]
 }
 
@@ -193,10 +210,10 @@ pub struct MetalContext {
     pipeline_raa_prefix_xor_block_phase3: ComputePipelineState,
     pipeline_expander_ip_32_offset: ComputePipelineState,
     // Merkle-leaf hash kernels, one per hash family.
-    pipeline_hash_sha256:    ComputePipelineState,
-    pipeline_hash_blake2s:   ComputePipelineState,
-    pipeline_hash_blake2b:   ComputePipelineState,
-    pipeline_hash_blake3:    ComputePipelineState,
+    pipeline_hash_sha256: ComputePipelineState,
+    pipeline_hash_blake2s: ComputePipelineState,
+    pipeline_hash_blake2b: ComputePipelineState,
+    pipeline_hash_blake3: ComputePipelineState,
     pipeline_hash_keccak256: ComputePipelineState,
     /// Persistent scratch buffers for the hash kernels. Mutex-gated
     /// because worker threads may call `hash_columns_gpu` in parallel
@@ -207,7 +224,13 @@ pub struct MetalContext {
 
 /// Which merkle leaf-hash kernel to dispatch in `hash_columns_gpu*`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum GpuHashKind { Sha256, Blake2s, Blake2b, Blake3, Keccak256 }
+pub enum GpuHashKind {
+    Sha256,
+    Blake2s,
+    Blake2b,
+    Blake3,
+    Keccak256,
+}
 
 static METAL_CONTEXT: OnceLock<MetalContext> = OnceLock::new();
 
@@ -239,7 +262,8 @@ impl MetalContext {
             let pipeline_inner_product_xor = make_pipeline("expander_inner_product_xor");
             let pipeline_inner_product_conway_8 = make_pipeline("expander_inner_product_conway_8");
             let pipeline_fft_butterfly_level_multi = make_pipeline("fft_butterfly_level_multi");
-            let pipeline_fft_butterfly_level_multi_bf8 = make_pipeline("fft_butterfly_level_multi_bf8");
+            let pipeline_fft_butterfly_level_multi_bf8 =
+                make_pipeline("fft_butterfly_level_multi_bf8");
             let pipeline_fft_pis_scale_multi = make_pipeline("fft_pis_scale_multi");
             let pipeline_fft_gather = make_pipeline("fft_gather");
             let pipeline_fft_gather_msg = make_pipeline("fft_gather_msg");
@@ -266,10 +290,10 @@ impl MetalContext {
                     .new_compute_pipeline_state_with_function(&kernel)
                     .unwrap_or_else(|_| panic!("Failed to create {} pipeline", name))
             };
-            let pipeline_hash_sha256    = make_hash_pipeline("hash_leaves_sha256");
-            let pipeline_hash_blake2s   = make_hash_pipeline("hash_leaves_blake2s");
-            let pipeline_hash_blake2b   = make_hash_pipeline("hash_leaves_blake2b");
-            let pipeline_hash_blake3    = make_hash_pipeline("hash_leaves_blake3");
+            let pipeline_hash_sha256 = make_hash_pipeline("hash_leaves_sha256");
+            let pipeline_hash_blake2s = make_hash_pipeline("hash_leaves_blake2s");
+            let pipeline_hash_blake2b = make_hash_pipeline("hash_leaves_blake2b");
+            let pipeline_hash_blake3 = make_hash_pipeline("hash_leaves_blake3");
             let pipeline_hash_keccak256 = make_hash_pipeline("hash_leaves_keccak256");
 
             MetalContext {
@@ -308,7 +332,9 @@ impl MetalContext {
         // construction finishes before we dispatch, avoiding re-entrance
         // on anything that calls `MetalContext::get()` from inside init.
         static WARMED: OnceLock<()> = OnceLock::new();
-        WARMED.get_or_init(|| { ctx.warmup(); });
+        WARMED.get_or_init(|| {
+            ctx.warmup();
+        });
         ctx
     }
 
@@ -363,20 +389,24 @@ impl MetalContext {
 
         // Pick the right pipeline.
         let pipeline = match kind {
-            GpuHashKind::Sha256    => &self.pipeline_hash_sha256,
-            GpuHashKind::Blake2s   => &self.pipeline_hash_blake2s,
-            GpuHashKind::Blake2b   => &self.pipeline_hash_blake2b,
-            GpuHashKind::Blake3    => &self.pipeline_hash_blake3,
+            GpuHashKind::Sha256 => &self.pipeline_hash_sha256,
+            GpuHashKind::Blake2s => &self.pipeline_hash_blake2s,
+            GpuHashKind::Blake2b => &self.pipeline_hash_blake2b,
+            GpuHashKind::Blake3 => &self.pipeline_hash_blake3,
             GpuHashKind::Keccak256 => &self.pipeline_hash_keccak256,
         };
 
-        let in_bytes = num_cols.checked_mul(col_byte_len)
+        let in_bytes = num_cols
+            .checked_mul(col_byte_len)
             .expect("num_cols*col_byte_len overflow");
         let out_bytes = num_cols * 32;
 
         #[repr(C)]
         #[derive(Clone, Copy)]
-        struct HashParams { num_cols: u32, col_byte_len: u32 }
+        struct HashParams {
+            num_cols: u32,
+            col_byte_len: u32,
+        }
         let params = HashParams {
             num_cols: u32::try_from(num_cols).expect("num_cols > u32::MAX"),
             col_byte_len: u32::try_from(col_byte_len).expect("col_byte_len > u32::MAX"),
@@ -387,7 +417,13 @@ impl MetalContext {
         // path below stays free of conditional branching.
         if hash_scratch_disabled() {
             return self.hash_columns_gpu_cold(
-                pipeline, base, num_cols, col_byte_len, in_bytes, out_bytes, params,
+                pipeline,
+                base,
+                num_cols,
+                col_byte_len,
+                in_bytes,
+                out_bytes,
+                params,
             );
         }
 
@@ -396,10 +432,10 @@ impl MetalContext {
         // borrows of `out_buf` / `params_buf` stay valid.
         let mut scratch_guard = self.hash_scratch.lock().expect("hash scratch poisoned");
         if scratch_guard.out_buf.is_none() || scratch_guard.out_cap < out_bytes {
-            scratch_guard.out_buf = Some(self.device.new_buffer(
-                out_bytes as u64,
-                MTLResourceOptions::StorageModeShared,
-            ));
+            scratch_guard.out_buf = Some(
+                self.device
+                    .new_buffer(out_bytes as u64, MTLResourceOptions::StorageModeShared),
+            );
             scratch_guard.out_cap = out_bytes;
         }
         if scratch_guard.params_buf.is_none() {
@@ -492,10 +528,9 @@ impl MetalContext {
         use metal::{MTLResourceOptions, MTLSize};
 
         let params_sz = std::mem::size_of_val(&params);
-        let params_buf = self.device.new_buffer(
-            params_sz as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let params_buf = self
+            .device
+            .new_buffer(params_sz as u64, MTLResourceOptions::StorageModeShared);
         unsafe {
             std::ptr::copy_nonoverlapping(
                 &params as *const _ as *const u8,
@@ -503,10 +538,9 @@ impl MetalContext {
                 params_sz,
             );
         }
-        let out_buf = self.device.new_buffer(
-            out_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let out_buf = self
+            .device
+            .new_buffer(out_bytes as u64, MTLResourceOptions::StorageModeShared);
         let in_buf = self.device.new_buffer_with_bytes_no_copy(
             base as *const std::ffi::c_void,
             in_bytes as u64,
@@ -578,10 +612,9 @@ impl MetalContext {
             (csr.coefficients.len() * std::mem::size_of::<u8>()) as u64,
             MTLResourceOptions::StorageModeShared,
         );
-        let parity_buf = self.device.new_buffer(
-            parity_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let parity_buf = self
+            .device
+            .new_buffer(parity_bytes as u64, MTLResourceOptions::StorageModeShared);
         let n_rows_buf = self.device.new_buffer_with_data(
             &n_rows as *const u32 as *const std::ffi::c_void,
             std::mem::size_of::<u32>() as u64,
@@ -653,7 +686,8 @@ impl MetalContext {
         encoder.set_buffer(8, Some(&ws.constraints_per_group_buf), 0);
 
         let threads_per_group = MTLSize::new(n_rows as u64, 1, 1);
-        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1) / constraints_per_group as u64;
+        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1)
+            / constraints_per_group as u64;
         let num_threadgroups = MTLSize::new(num_tg, 1, 1);
         encoder.dispatch_thread_groups(num_threadgroups, threads_per_group);
 
@@ -663,7 +697,8 @@ impl MetalContext {
 
         let parity_ptr = ws.parity_buf.contents() as *const BinaryElem32;
         let parity_start = msg_len * n_rows;
-        let parity_slice = &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
+        let parity_slice =
+            &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
         unsafe {
             std::ptr::copy_nonoverlapping(
                 parity_ptr,
@@ -682,7 +717,8 @@ impl MetalContext {
         num_constraints: usize,
         constraints_per_group: u32,
     ) -> MetalWorkspace32 {
-        let parity_bytes = num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
+        let parity_bytes =
+            num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
 
         let row_offsets_buf = self.device.new_buffer_with_data(
             csr.row_offsets.as_ptr() as *const std::ffi::c_void,
@@ -699,10 +735,9 @@ impl MetalContext {
             (csr.coefficients.len() * 4) as u64,
             MTLResourceOptions::StorageModeShared,
         );
-        let parity_buf = self.device.new_buffer(
-            parity_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let parity_buf = self
+            .device
+            .new_buffer(parity_bytes as u64, MTLResourceOptions::StorageModeShared);
         let n_rows_buf = self.device.new_buffer_with_data(
             &n_rows as *const u32 as *const std::ffi::c_void,
             4,
@@ -721,9 +756,15 @@ impl MetalContext {
         );
 
         MetalWorkspace32 {
-            row_offsets_buf, col_indices_buf, coefficients_buf, parity_buf,
-            n_rows_buf, num_constraints_buf, constraints_per_group_buf,
-            n_rows, num_constraints,
+            row_offsets_buf,
+            col_indices_buf,
+            coefficients_buf,
+            parity_buf,
+            n_rows_buf,
+            num_constraints_buf,
+            constraints_per_group_buf,
+            n_rows,
+            num_constraints,
         }
     }
 
@@ -760,7 +801,8 @@ impl MetalContext {
         encoder.set_buffer(7, Some(&ws.constraints_per_group_buf), 0);
 
         let threads_per_group = MTLSize::new(n_rows as u64, 1, 1);
-        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1) / constraints_per_group as u64;
+        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1)
+            / constraints_per_group as u64;
         let num_threadgroups = MTLSize::new(num_tg, 1, 1);
         encoder.dispatch_thread_groups(num_threadgroups, threads_per_group);
 
@@ -770,9 +812,14 @@ impl MetalContext {
 
         let parity_ptr = ws.parity_buf.contents() as *const BinaryElem32;
         let parity_start = msg_len * n_rows;
-        let parity_slice = &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
+        let parity_slice =
+            &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
         unsafe {
-            std::ptr::copy_nonoverlapping(parity_ptr, parity_slice.as_mut_ptr(), ws.num_constraints * n_rows);
+            std::ptr::copy_nonoverlapping(
+                parity_ptr,
+                parity_slice.as_mut_ptr(),
+                ws.num_constraints * n_rows,
+            );
         }
     }
 
@@ -785,7 +832,8 @@ impl MetalContext {
         num_constraints: usize,
         constraints_per_group: u32,
     ) -> MetalWorkspaceXor {
-        let parity_bytes = num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
+        let parity_bytes =
+            num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
 
         let row_offsets_buf = self.device.new_buffer_with_data(
             csr.row_offsets.as_ptr() as *const std::ffi::c_void,
@@ -797,10 +845,9 @@ impl MetalContext {
             (csr.col_indices.len() * 4) as u64,
             MTLResourceOptions::StorageModeShared,
         );
-        let parity_buf = self.device.new_buffer(
-            parity_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let parity_buf = self
+            .device
+            .new_buffer(parity_bytes as u64, MTLResourceOptions::StorageModeShared);
         let n_rows_buf = self.device.new_buffer_with_data(
             &n_rows as *const u32 as *const std::ffi::c_void,
             4,
@@ -819,9 +866,14 @@ impl MetalContext {
         );
 
         MetalWorkspaceXor {
-            row_offsets_buf, col_indices_buf, parity_buf,
-            n_rows_buf, num_constraints_buf, constraints_per_group_buf,
-            n_rows, num_constraints,
+            row_offsets_buf,
+            col_indices_buf,
+            parity_buf,
+            n_rows_buf,
+            num_constraints_buf,
+            constraints_per_group_buf,
+            n_rows,
+            num_constraints,
         }
     }
 
@@ -857,7 +909,8 @@ impl MetalContext {
         encoder.set_buffer(6, Some(&ws.constraints_per_group_buf), 0);
 
         let threads_per_group = MTLSize::new(n_rows as u64, 1, 1);
-        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1) / constraints_per_group as u64;
+        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1)
+            / constraints_per_group as u64;
         let num_threadgroups = MTLSize::new(num_tg, 1, 1);
         encoder.dispatch_thread_groups(num_threadgroups, threads_per_group);
 
@@ -867,9 +920,14 @@ impl MetalContext {
 
         let parity_ptr = ws.parity_buf.contents() as *const BinaryElem32;
         let parity_start = msg_len * n_rows;
-        let parity_slice = &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
+        let parity_slice =
+            &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
         unsafe {
-            std::ptr::copy_nonoverlapping(parity_ptr, parity_slice.as_mut_ptr(), ws.num_constraints * n_rows);
+            std::ptr::copy_nonoverlapping(
+                parity_ptr,
+                parity_slice.as_mut_ptr(),
+                ws.num_constraints * n_rows,
+            );
         }
     }
 
@@ -882,7 +940,8 @@ impl MetalContext {
         num_constraints: usize,
         constraints_per_group: u32,
     ) -> MetalWorkspaceConway8 {
-        let parity_bytes = num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
+        let parity_bytes =
+            num_constraints * (n_rows as usize) * std::mem::size_of::<BinaryElem32>();
 
         let row_offsets_buf = self.device.new_buffer_with_data(
             csr.row_offsets.as_ptr() as *const std::ffi::c_void,
@@ -899,10 +958,9 @@ impl MetalContext {
             csr.coefficients.len() as u64,
             MTLResourceOptions::StorageModeShared,
         );
-        let parity_buf = self.device.new_buffer(
-            parity_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let parity_buf = self
+            .device
+            .new_buffer(parity_bytes as u64, MTLResourceOptions::StorageModeShared);
         let n_rows_buf = self.device.new_buffer_with_data(
             &n_rows as *const u32 as *const std::ffi::c_void,
             4,
@@ -921,9 +979,15 @@ impl MetalContext {
         );
 
         MetalWorkspaceConway8 {
-            row_offsets_buf, col_indices_buf, coefficients_buf, parity_buf,
-            n_rows_buf, num_constraints_buf, constraints_per_group_buf,
-            n_rows, num_constraints,
+            row_offsets_buf,
+            col_indices_buf,
+            coefficients_buf,
+            parity_buf,
+            n_rows_buf,
+            num_constraints_buf,
+            constraints_per_group_buf,
+            n_rows,
+            num_constraints,
         }
     }
 
@@ -949,7 +1013,9 @@ impl MetalContext {
         );
         let mku = |v: u32| {
             self.device.new_buffer_with_data(
-                &v as *const u32 as *const std::ffi::c_void, 4, MTLResourceOptions::StorageModeShared,
+                &v as *const u32 as *const std::ffi::c_void,
+                4,
+                MTLResourceOptions::StorageModeShared,
             )
         };
         let n_buf = mku(n);
@@ -1001,7 +1067,9 @@ impl MetalContext {
         );
         let mku = |v: u32| {
             self.device.new_buffer_with_data(
-                &v as *const u32 as *const std::ffi::c_void, 4, MTLResourceOptions::StorageModeShared,
+                &v as *const u32 as *const std::ffi::c_void,
+                4,
+                MTLResourceOptions::StorageModeShared,
             )
         };
         let n_buf = mku(n);
@@ -1071,10 +1139,9 @@ impl MetalContext {
 
         // GPU FFT working buffer: n_rows × block_len
         let fft_bytes = n_rows * block_len * 4;
-        let fft_buf = self.device.new_buffer(
-            fft_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let fft_buf = self
+            .device
+            .new_buffer(fft_bytes as u64, MTLResourceOptions::StorageModeShared);
 
         // Twiddles and pis
         let tw_buf = self.device.new_buffer_with_data(
@@ -1182,11 +1249,7 @@ impl MetalContext {
             encoder.set_buffer(0, Some(&fft_buf), 0);
             encoder.set_buffer(1, Some(&tw_buf), 0);
             encoder.set_buffer(2, Some(&block_len_buf), 0);
-            encoder.set_bytes(
-                3,
-                4,
-                &lvl as *const u32 as *const std::ffi::c_void,
-            );
+            encoder.set_bytes(3, 4, &lvl as *const u32 as *const std::ffi::c_void);
             encoder.set_buffer(4, Some(&n_rows_buf), 0);
             encoder.dispatch_thread_groups(MTLSize::new(num_tg, 1, 1), MTLSize::new(tg, 1, 1));
             encoder.end_encoding();
@@ -1194,8 +1257,11 @@ impl MetalContext {
         if time_stages {
             command_buffer.commit();
             command_buffer.wait_until_completed();
-            eprintln!("  [metal fft] 3: butterfly ({} levels): {:.2?}",
-                log_block, stage_start.elapsed());
+            eprintln!(
+                "  [metal fft] 3: butterfly ({} levels): {:.2?}",
+                log_block,
+                stage_start.elapsed()
+            );
             command_buffer = self.queue.new_command_buffer();
         }
 
@@ -1263,10 +1329,9 @@ impl MetalContext {
         );
 
         let fft_bytes = n_rows * block_len * 4;
-        let fft_buf = self.device.new_buffer(
-            fft_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let fft_buf = self
+            .device
+            .new_buffer(fft_bytes as u64, MTLResourceOptions::StorageModeShared);
 
         let tw_buf = self.device.new_buffer_with_data(
             twiddles.as_ptr() as *const std::ffi::c_void,
@@ -1395,10 +1460,9 @@ impl MetalContext {
         );
 
         let fft_bytes = n_rows * block_len * 4;
-        let fft_buf = self.device.new_buffer(
-            fft_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let fft_buf = self
+            .device
+            .new_buffer(fft_bytes as u64, MTLResourceOptions::StorageModeShared);
 
         let tw_buf = self.device.new_buffer_with_data(
             twiddles.as_ptr() as *const std::ffi::c_void,
@@ -1526,16 +1590,14 @@ impl MetalContext {
             None,
         );
         // Scratch buffer for out-of-place permutation.
-        let temp_buf = self.device.new_buffer(
-            matrix_bytes as u64,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let temp_buf = self
+            .device
+            .new_buffer(matrix_bytes as u64, MTLResourceOptions::StorageModeShared);
         // Block carries for the prefix-XOR block-scan: one u32 per (row, block).
         let block_carries_bytes = (n_rows * n_blocks * 4) as u64;
-        let block_carries_buf = self.device.new_buffer(
-            block_carries_bytes,
-            MTLResourceOptions::StorageModeShared,
-        );
+        let block_carries_buf = self
+            .device
+            .new_buffer(block_carries_bytes, MTLResourceOptions::StorageModeShared);
 
         let pi1_buf = self.device.new_buffer_with_data(
             pi1.as_ptr() as *const std::ffi::c_void,
@@ -1760,7 +1822,8 @@ impl MetalContext {
         encoder.set_buffer(8, Some(&dst_base_buf), 0);
 
         let threads_per_group = MTLSize::new(n_rows as u64, 1, 1);
-        let num_tg = (num_constraints as u64 + constraints_per_group as u64 - 1) / constraints_per_group as u64;
+        let num_tg = (num_constraints as u64 + constraints_per_group as u64 - 1)
+            / constraints_per_group as u64;
         encoder.dispatch_thread_groups(MTLSize::new(num_tg, 1, 1), threads_per_group);
         encoder.end_encoding();
         command_buffer.commit();
@@ -1781,11 +1844,7 @@ impl MetalContext {
 
     /// Apply a GF(2)-linear u32 isomorphism to a shared-memory slice on the GPU.
     /// `tables` is the 4×256 u32 byte-LUT from a Gf2MatLut.
-    pub fn iso_apply_slice(
-        &self,
-        data: &mut [u32],
-        tables: &[[u32; 256]; 4],
-    ) {
+    pub fn iso_apply_slice(&self, data: &mut [u32], tables: &[[u32; 256]; 4]) {
         let len = data.len();
         let data_buf = self.device.new_buffer_with_bytes_no_copy(
             data.as_ptr() as *const std::ffi::c_void,
@@ -1855,7 +1914,8 @@ impl MetalContext {
         encoder.set_buffer(7, Some(&ws.constraints_per_group_buf), 0);
 
         let threads_per_group = MTLSize::new(n_rows as u64, 1, 1);
-        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1) / constraints_per_group as u64;
+        let num_tg = (ws.num_constraints as u64 + constraints_per_group as u64 - 1)
+            / constraints_per_group as u64;
         let num_threadgroups = MTLSize::new(num_tg, 1, 1);
         encoder.dispatch_thread_groups(num_threadgroups, threads_per_group);
 
@@ -1865,9 +1925,14 @@ impl MetalContext {
 
         let parity_ptr = ws.parity_buf.contents() as *const crate::extension_fields::Gf2p32Direct;
         let parity_start = msg_len * n_rows;
-        let parity_slice = &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
+        let parity_slice =
+            &mut data_slice[parity_start..parity_start + ws.num_constraints * n_rows];
         unsafe {
-            std::ptr::copy_nonoverlapping(parity_ptr, parity_slice.as_mut_ptr(), ws.num_constraints * n_rows);
+            std::ptr::copy_nonoverlapping(
+                parity_ptr,
+                parity_slice.as_mut_ptr(),
+                ws.num_constraints * n_rows,
+            );
         }
     }
 }
@@ -1882,13 +1947,17 @@ impl MetalContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Blake2bHasher, Blake2sHasher, Blake3Hasher, Keccak256Hasher, MerkleHasher, Sha256Hasher};
+    use crate::{
+        Blake2bHasher, Blake2sHasher, Blake3Hasher, Keccak256Hasher, MerkleHasher, Sha256Hasher,
+    };
 
     fn random_cols(num_cols: usize, col_byte_len: usize, seed: u64) -> Vec<u8> {
         use rand::{RngExt, SeedableRng};
         let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
         let mut buf = vec![0u8; num_cols * col_byte_len];
-        for b in buf.iter_mut() { *b = rng.random(); }
+        for b in buf.iter_mut() {
+            *b = rng.random();
+        }
         buf
     }
 
@@ -1909,13 +1978,21 @@ mod tests {
             let col = &data[i * col_byte_len..(i + 1) * col_byte_len];
             let expected = cpu_hash(col);
             let got = &gpu[i * 32..(i + 1) * 32];
-            assert_eq!(got, &expected[..],
+            assert_eq!(
+                got,
+                &expected[..],
                 "{} mismatch col {} (num_cols={}, col_byte_len={})\n  cpu: {:02x?}\n  gpu: {:02x?}",
-                name, i, num_cols, col_byte_len, &expected, got);
+                name,
+                i,
+                num_cols,
+                col_byte_len,
+                &expected,
+                got
+            );
         }
     }
 
-    const SIZES_EXACT:   &[usize] = &[64, 128, 136, 1024];
+    const SIZES_EXACT: &[usize] = &[64, 128, 136, 1024];
     const SIZES_AWKWARD: &[usize] = &[1, 7, 63, 65, 127, 129, 135, 137, 1023, 1025];
 
     // Per-hasher tests so the failure output tells you exactly which
@@ -1925,31 +2002,50 @@ mod tests {
         ($modname:ident, $kind:expr, $hasher:ty, $label:expr) => {
             mod $modname {
                 use super::*;
-                #[test] fn tiny() {
+                #[test]
+                fn tiny() {
                     cross_check_one($kind, <$hasher>::hash_leaf, $label, 16, 32);
                 }
-                #[test] fn exact_block() {
+                #[test]
+                fn exact_block() {
                     for &len in SIZES_EXACT {
                         cross_check_one($kind, <$hasher>::hash_leaf, $label, 8, len);
                     }
                 }
-                #[test] fn awkward() {
+                #[test]
+                fn awkward() {
                     for &len in SIZES_AWKWARD {
                         cross_check_one($kind, <$hasher>::hash_leaf, $label, 8, len);
                     }
                 }
-                #[test] fn realistic() {
+                #[test]
+                fn realistic() {
                     cross_check_one($kind, <$hasher>::hash_leaf, $label, 1024, 512);
                 }
             }
         };
     }
 
-    per_hasher_tests!(gpu_hash_sha256,    GpuHashKind::Sha256,    Sha256Hasher,    "sha256");
-    per_hasher_tests!(gpu_hash_blake2s,   GpuHashKind::Blake2s,   Blake2sHasher,   "blake2s");
-    per_hasher_tests!(gpu_hash_blake2b,   GpuHashKind::Blake2b,   Blake2bHasher,   "blake2b");
-    per_hasher_tests!(gpu_hash_blake3,    GpuHashKind::Blake3,    Blake3Hasher,    "blake3");
-    per_hasher_tests!(gpu_hash_keccak256, GpuHashKind::Keccak256, Keccak256Hasher, "keccak256");
+    per_hasher_tests!(gpu_hash_sha256, GpuHashKind::Sha256, Sha256Hasher, "sha256");
+    per_hasher_tests!(
+        gpu_hash_blake2s,
+        GpuHashKind::Blake2s,
+        Blake2sHasher,
+        "blake2s"
+    );
+    per_hasher_tests!(
+        gpu_hash_blake2b,
+        GpuHashKind::Blake2b,
+        Blake2bHasher,
+        "blake2b"
+    );
+    per_hasher_tests!(gpu_hash_blake3, GpuHashKind::Blake3, Blake3Hasher, "blake3");
+    per_hasher_tests!(
+        gpu_hash_keccak256,
+        GpuHashKind::Keccak256,
+        Keccak256Hasher,
+        "keccak256"
+    );
 
     // =================================================================
     // End-to-end root-equality: build a merkle tree over the same
@@ -1973,74 +2069,90 @@ mod tests {
 
         macro_rules! build_root {
             ($hasher:ty) => {{
-                let cpu_leaves = MerkleTree::<$hasher>::hash_columns(
-                    data.as_ptr(), num_cols, col_byte_len,
-                );
+                let cpu_leaves =
+                    MerkleTree::<$hasher>::hash_columns(data.as_ptr(), num_cols, col_byte_len);
                 MerkleTree::<$hasher>::build_odd_from_hashes(cpu_leaves, num_cols)
-                    .root().expect("root").root
+                    .root()
+                    .expect("root")
+                    .root
             }};
         }
 
         let sync_gpu_leaves = ctx.hash_columns_gpu(kind, data.as_ptr(), num_cols, col_byte_len);
         let split_msg_leaves = ctx.hash_columns_gpu(kind, data.as_ptr(), msg_cols, col_byte_len);
         let split_parity_leaves = ctx.hash_columns_gpu(
-            kind, unsafe { data.as_ptr().add(split_byte) }, parity_cols, col_byte_len,
+            kind,
+            unsafe { data.as_ptr().add(split_byte) },
+            parity_cols,
+            col_byte_len,
         );
         assert_eq!(
-            &sync_gpu_leaves[..msg_cols*32], &split_msg_leaves[..],
-            "{} msg portion mismatch between full-dispatch and split-dispatch", name,
+            &sync_gpu_leaves[..msg_cols * 32],
+            &split_msg_leaves[..],
+            "{} msg portion mismatch between full-dispatch and split-dispatch",
+            name,
         );
         assert_eq!(
-            &sync_gpu_leaves[msg_cols*32..], &split_parity_leaves[..],
-            "{} parity portion mismatch between full-dispatch and split-dispatch", name,
+            &sync_gpu_leaves[msg_cols * 32..],
+            &split_parity_leaves[..],
+            "{} parity portion mismatch between full-dispatch and split-dispatch",
+            name,
         );
 
         macro_rules! check_roots_equal {
             ($hasher:ty) => {{
                 let cpu_root = build_root!($hasher);
 
-                let gpu_sync_root = MerkleTree::<$hasher>::build_odd_from_hashes(
-                    sync_gpu_leaves.clone(), num_cols,
-                ).root().expect("gpu sync root").root;
+                let gpu_sync_root =
+                    MerkleTree::<$hasher>::build_odd_from_hashes(sync_gpu_leaves.clone(), num_cols)
+                        .root()
+                        .expect("gpu sync root")
+                        .root;
 
                 let mut split_leaves = split_msg_leaves.clone();
                 split_leaves.extend_from_slice(&split_parity_leaves);
-                let gpu_split_root = MerkleTree::<$hasher>::build_odd_from_hashes(
-                    split_leaves, num_cols,
-                ).root().expect("gpu split root").root;
+                let gpu_split_root =
+                    MerkleTree::<$hasher>::build_odd_from_hashes(split_leaves, num_cols)
+                        .root()
+                        .expect("gpu split root")
+                        .root;
 
-                assert_eq!(cpu_root, gpu_sync_root,
-                    "{}: CPU root != GPU-sync root", name);
-                assert_eq!(cpu_root, gpu_split_root,
-                    "{}: CPU root != GPU-split (pipelined shape) root", name);
+                assert_eq!(
+                    cpu_root, gpu_sync_root,
+                    "{}: CPU root != GPU-sync root",
+                    name
+                );
+                assert_eq!(
+                    cpu_root, gpu_split_root,
+                    "{}: CPU root != GPU-split (pipelined shape) root",
+                    name
+                );
             }};
         }
         match kind {
-            GpuHashKind::Sha256    => check_roots_equal!(Sha256Hasher),
-            GpuHashKind::Blake3    => check_roots_equal!(Blake3Hasher),
-            GpuHashKind::Blake2s   => check_roots_equal!(Blake2sHasher),
-            GpuHashKind::Blake2b   => check_roots_equal!(Blake2bHasher),
+            GpuHashKind::Sha256 => check_roots_equal!(Sha256Hasher),
+            GpuHashKind::Blake3 => check_roots_equal!(Blake3Hasher),
+            GpuHashKind::Blake2s => check_roots_equal!(Blake2sHasher),
+            GpuHashKind::Blake2b => check_roots_equal!(Blake2bHasher),
             GpuHashKind::Keccak256 => check_roots_equal!(Keccak256Hasher),
         }
     }
 
-    #[test] fn root_equality_cpu_gpu_pipelined_all_hashers() {
+    #[test]
+    fn root_equality_cpu_gpu_pipelined_all_hashers() {
         for &(kind, name) in &[
-            (GpuHashKind::Sha256,    "sha256"),
-            (GpuHashKind::Blake3,    "blake3"),
-            (GpuHashKind::Blake2s,   "blake2s"),
-            (GpuHashKind::Blake2b,   "blake2b"),
+            (GpuHashKind::Sha256, "sha256"),
+            (GpuHashKind::Blake3, "blake3"),
+            (GpuHashKind::Blake2s, "blake2s"),
+            (GpuHashKind::Blake2b, "blake2b"),
             (GpuHashKind::Keccak256, "keccak256"),
         ] {
             // Cover a few realistic sizes including the Bolt-ish
             // (128×4) leaf and an odd col count to exercise the odd-
             // tree-layer path.
-            for &(num_cols, col_byte_len) in &[
-                (64usize, 32usize),
-                (256, 512),
-                (1023, 512),
-                (4096, 128),
-            ] {
+            for &(num_cols, col_byte_len) in
+                &[(64usize, 32usize), (256, 512), (1023, 512), (4096, 128)]
+            {
                 roots_match_one(kind, name, num_cols, col_byte_len);
             }
         }
